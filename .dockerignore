@@ -1,0 +1,4 @@
+.git
+targets/space/cryptolib/adapter/output/
+**/__pycache__/
+**/.pytest_cache/

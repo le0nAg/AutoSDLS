@@ -1,0 +1,43 @@
+digraph g {
+
+	s0 [shape="circle" label="s0"];
+	s1 [shape="circle" label="s1"];
+	s2 [shape="circle" label="s2"];
+	s3 [shape="circle" label="s3"];
+	s0 -> s0 [label="CREATE_SA(SPI_1) / OK"];
+	s0 -> s1 [label="REKEY_SA(SPI_1, KEY_A) / OK"];
+	s0 -> s0 [label="START_SA(SPI_1) / OK"];
+	s0 -> s0 [label="STOP_SA(SPI_1) / SA_INVALID_STATE"];
+	s0 -> s0 [label="EXPIRE_SA(SPI_1) / OK"];
+	s0 -> s2 [label="DELETE_SA(SPI_1) / OK"];
+	s0 -> s0 [label="SET_ARSN(SPI_1) / OK"];
+	s0 -> s0 [label="SET_ARSNW(SPI_1) / OK"];
+	s1 -> s0 [label="CREATE_SA(SPI_1) / OK"];
+	s1 -> s1 [label="REKEY_SA(SPI_1, KEY_A) / OK"];
+	s1 -> s3 [label="START_SA(SPI_1) / OK"];
+	s1 -> s1 [label="STOP_SA(SPI_1) / SA_INVALID_STATE"];
+	s1 -> s0 [label="EXPIRE_SA(SPI_1) / OK"];
+	s1 -> s1 [label="DELETE_SA(SPI_1) / ERROR"];
+	s1 -> s1 [label="SET_ARSN(SPI_1) / OK"];
+	s1 -> s1 [label="SET_ARSNW(SPI_1) / OK"];
+	s2 -> s0 [label="CREATE_SA(SPI_1) / OK"];
+	s2 -> s2 [label="REKEY_SA(SPI_1, KEY_A) / OK"];
+	s2 -> s2 [label="START_SA(SPI_1) / OK"];
+	s2 -> s2 [label="STOP_SA(SPI_1) / SA_INVALID_STATE"];
+	s2 -> s2 [label="EXPIRE_SA(SPI_1) / OK"];
+	s2 -> s2 [label="DELETE_SA(SPI_1) / ERROR"];
+	s2 -> s2 [label="SET_ARSN(SPI_1) / OK"];
+	s2 -> s2 [label="SET_ARSNW(SPI_1) / OK"];
+	s3 -> s0 [label="CREATE_SA(SPI_1) / OK"];
+	s3 -> s3 [label="REKEY_SA(SPI_1, KEY_A) / OK"];
+	s3 -> s3 [label="START_SA(SPI_1) / OK"];
+	s3 -> s1 [label="STOP_SA(SPI_1) / OK"];
+	s3 -> s3 [label="EXPIRE_SA(SPI_1) / OK"];
+	s3 -> s3 [label="DELETE_SA(SPI_1) / ERROR"];
+	s3 -> s3 [label="SET_ARSN(SPI_1) / OK"];
+	s3 -> s3 [label="SET_ARSNW(SPI_1) / OK"];
+
+__start0 [label="" shape="none" width="0" height="0"];
+__start0 -> s0;
+
+}

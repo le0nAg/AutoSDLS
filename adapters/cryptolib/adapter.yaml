@@ -1,0 +1,142 @@
+# NASA CryptoLib adapter — https://github.com/nasa/CryptoLib
+# Build the harness image with `make build-adapter name=cryptolib`; the image is the harness.
+
+name: cryptolib
+protocol: 1
+command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS_RESET_TOTAL", "autosdls-adapter-cryptolib"]
+# Harness policies are envs (PROTOCOL.md §4.1). AUTOSDLS_RESET is passed through from the host by
+# name (unset = reinit): `AUTOSDLS_RESET=sequence make learn name=cryptolib batches=A0`. Others are
+# added as "-e", "NAME=value" before the image name.
+#   AUTOSDLS_RESET=reinit|sequence   reinit (default) = Crypto_Shutdown+Crypto_Init, the total
+#                                    reset; sequence = STOP/EXPIRE/DELETE/CREATE like the AALpy
+#                                    prototype, no re-seed, sound for batch A0 only (keys, log,
+#                                    alarm leak) — the robustness mode of
+#                                    notes/detecting-resource-leaks.md.
+#   AUTOSDLS_RESET_TOTAL=0|1         0 (default) = RESET leaves the SUT's global TC ingest buffer
+#                                    (sdls_frame) as the last processed command set it:
+#                                    reply-producing M&C handlers set its hdr.pkt_length and
+#                                    Crypto_Key_update bounds the key list by that field, so key
+#                                    (de)activation is evaluated against the previous query's
+#                                    reply framing (r1-r4's behaviour, kept for reproducibility).
+#                                    1 = RESET also clears sdls_frame — reset totality; every
+#                                    query starts from the post-init image (conformance mode).
+#                                    Passed through from the host by name like AUTOSDLS_RESET.
+#   AUTOSDLS_CARRIER=auth|clear      auth (default) = EP commands on SPI 63 with a real HMAC +
+#                                    2-byte ARSN (355.1-B-1 §4.3.1.1); the A2 carrier-mutation
+#                                    symbols are in CAPS. clear = the prototype's plaintext SPI 0.
+#   AUTOSDLS_SA_STATE=enforce|ignore enforce (default) = ProcessSecurity refuses a frame whose SA is
+#                                    not Operational (the check DP-4 verifies; the carriers are
+#                                    Operational so A-C are unchanged). ignore = the prototype's
+#                                    TC_IGNORE_SA_STATE_TRUE, for reproduction runs only.
+#   AUTOSDLS_EP_DIALECT=spec|native  spec (default) = CCSDS 355.1 PIDs. native = CryptoLib <= 1.3.1,
+#                                    which swaps Rekey SA (0x05) and Set ARSNW (0x06) (upstream
+#                                    #148, fixed in 1.3.2); without it a 1.3.1 SA never leaves Unkeyed.
+#                                    Add "-e", "AUTOSDLS_EP_DIALECT=native" for such images.
+#   AUTOSDLS_PROFILE=default|afl     default (unset) = no FECF, no segment headers (r1-r3's runs).
+#                                    afl = the TC configuration of nasa/CryptoLib PR #442's AFL++
+#                                    harness: FECF created and checked, a segment header on every
+#                                    channel, still no PUS header. Adds PROC_BAD_FECF / PROC_NO_FECF /
+#                                    PROC_BAD_MAPID (the D4 R3/R4 symbols) to CAPS. Add
+#                                    "-e", "AUTOSDLS_PROFILE=afl" before the image name.
+#
+# Bindings (fixed for the run, see harness/main.c): SPI_1 = 14, SPI_UNBOUND = 60000,
+# SPI_CTRL = the carriers 0/63 (REFUSED), KEY_A = 128 (session key, Active), KEY_B = 132
+# (PreActivation, never activated), KEY_UNKNOWN = 300 (outside the ring), OTAR master key = 0.
+# Boundary batches A4/A5/B2 (crypto_config.h): SPI_MIN = 0 (clear carrier: in CAPS under auth
+# only), SPI_MAX = 63 (auth carrier: in CAPS under clear only), SPI_OOB = 64, SPI_MAX16 = 65535;
+# KEY_MASTER_MAX = 127, KEY_RING_MAX = 255, KEY_RING_OOB = 256; ARSN_MAX = 0xFFFF, ARSNW_ONE = 1,
+# ARSNW_MAX = 255; START_SA_EDGEARSN = carrier ARSN at last+window (auth only).
+# D2 adds PROC_SAVED (identical bytes retained after processing) and ARSN boundary probes.
+# D3 adds APPLY_TX_VALID: the sender counter advances as CryptoLib implements it; the receiver
+# counter stays unchanged. Both directions share the current SPI_1 lifecycle/key configuration.
+# D4/D5 add the malformed-frame symbols (derivation rule fixed in harness/main.c's header comment,
+# 2026-10-11): D4 mutates one property of the valid received frame (length field vs delivered
+# bytes, delivered bytes vs structure, FECF, MAP ID), D5 one property of the valid ApplySecurity
+# plaintext, plus APPLY_OVERSIZE one past the managed max frame size. PROC_BAD_FECF / PROC_NO_FECF /
+# PROC_BAD_MAPID are CAPS-gated on AUTOSDLS_PROFILE=afl (the channel then has FECF / segment
+# headers); BAD_FECF (-12) and FRAME_TOO_LONG (-29/-30) only occur in those runs' D4/D5 answers.
+# RESET clears both frame slots and sets sender ARSN=2, receiver ARSN=1; with
+# AUTOSDLS_RESET_TOTAL=1 it also clears the SUT's own ingest buffer (sdls_frame, see the env
+# block above). Failed applies retain
+# the last saved frame. NO_FRAME is a harness outcome, not a rejection by CryptoLib.
+# Data plane (batches D0/D1, harness/main.c): the frames are SPI_1's own, minted by CryptoLib's
+# ApplySecurity on the channel START_SA(SPI_1) binds the SA to (tfvn 0, scid 0, vcid 0) and fed to
+# ProcessSecurity; SPI_1 is reshaped at init into an authentication-only SA on KEY_A (CMAC-AES256,
+# 2-byte ARSN starting at 1, window 5). GVCID_1 (APPLY_NO_ACTIVE_SA) = (0, 1, 1), never an SA;
+# PROC_WRONG_KEYSTATE = SPI 62, an Operational SA on KEY_B. PROC_BAD_PAD is not in CAPS (no pad
+# field on an authentication-only SA). An SA rebuilt by CREATE_SA(SPI_1) has no authentication
+# mask: its data-plane answers land on CRYPTO_LIB_ERR_NULL_ABM (-17) -> ERROR, deliberately unmapped.
+
+# CryptoLib int32 status (include/crypto_error.h) -> abstract output, from catalogue/alphabet.txt.
+outputs:
+  NO_FRAME: [-10000]                 # harness: PROC_SAVED before a successful apply; receiver was not called
+  OK: [0]
+  SA_INVALID_STATE: [-8, -57]          # NO_OPERATIONAL_SA, SA_NOT_OPERATIONAL
+  KEY_INVALID_STATE: [-55, -59, -61]   # KEY_VALIDATION, KEY_STATE_TRANSITION_ERROR, KEY_STATE_INVALID
+  BAD_SPI: [-56, -60, -62]             # SPI_INDEX_OOB, SPI_INDEX_MISMATCH, SDLS_EP_WRONG_SPI
+  BAD_KEY: [-47]                       # KEY_ID_ERROR: unbound key id, or a master key where a session key is required
+  AUTH_FAILED: [-15, -21]              # AUTHENTICATION_ERROR, MAC_VALIDATION_ERROR
+  ANTIREPLAY_FAIL: [-13, -23]          # ARSN_OUTSIDE_WINDOW, IV_OUTSIDE_WINDOW
+  BAD_FECF: [-12]                      # INVALID_FECF: the FECF check (channels with an FECF, afl profile)
+  FRAME_TOO_LONG: [-29, -30]           # frame size exceeds the managed-parameter / spec limit (D4/D5)
+  SVC_TYPE_INVALID: [-51, -71]
+  MALFORMED: [-22, -40, -41, -64, -65, -73, -82]  # incl. input shorter than the frame headers (-41)
+default: ERROR                         # CRYPTO_LIB_ERROR (-1) and anything unmapped
+fatal: [-63]                           # SDLS_EP_NOT_BUILT: image built without CRYPTO_EPROC
+observe: fsr
+
+# State RESET leaves the tracked machines in: the EP-testing SA (SPI 14 -> SPI_1) is pre-loaded
+# Unkeyed with KEY_A Active (notes/tracker-dfas.md §2.3). The property trackers start here.
+initial:
+  sa_lifecycle: Unkeyed
+  key_lifecycle: Active
+
+# OBSERVE fields that name the tracked machines' states (labelling oracle for `autosdls ltsmin`):
+# sa_state = CryptoLib sa_state (SA_NONE 0 / SA_UNKEYED 1 / SA_KEYED 2 / SA_OPERATIONAL 3, -1 = no
+# such SPI), key_a = key 128's key_state (KEY_PREACTIVE 0 / ACTIVE 1 / DEACTIVATED 2 / DESTROYED 3).
+readout:
+  sa_lifecycle:
+    field: sa_state
+    values: {0: 'Null', 1: Unkeyed, 2: Keyed, 3: Operational, -1: 'Null'}   # 'Null' quoted: bare Null is YAML null
+  key_lifecycle:
+    field: key_a
+    values: {0: PreActivation, 1: Active, 2: Deactivated, 3: Destroyed}
+
+# The state observation of sound black-box checking (equivalence.sound_bbc): the OBSERVE fields
+# whose equality the harness claims to mean "same implementation state" for the behaviour of the
+# alphabet. sa_state / key_a are the tracked lifecycles; sa_abm (SPI_1's authentication-mask
+# length: 0 after CREATE_SA(SPI_1), which rebuilds it mask-less), sa_arsnw (its window) and
+# sa_arsn (0 or +: Crypto_window's all-zero case) are the SA fields the data plane's answers
+# depend on; applied is the harness's kept APPLY_VALID frame. The FSR flags are left out: they
+# record history no symbol's answer depends on, and spi/sn carry the last frame's numbers (a
+# counter, never finite). Not claimed: the M&C log fill (the -59 crash after ~56 rejects) and
+# anything a batch outside A/B/D touches. D2/D3 also depend on exact counters and saved bytes:
+# this coarse readout is not sufficient for those batches. tx_sn/rx_sn in OBSERVE are diagnostics,
+# as are the M&C-log capacity fields log_count (next-write index into mc_log.blk[LOG_SIZE=50],
+# post-init 2) and rs (the log's Remaining Space, post-init 48), and pkt_length (the ingest
+# buffer's frame length key management bounds the key list by — RESET-stable only under
+# AUTOSDLS_RESET_TOTAL=1): they feed the sanity invariants below, never the state closure.
+state_readout: [sa_state, key_a, sa_abm, sa_arsnw, sa_arsn, applied]
+
+# Adapter-declared sanity invariants over OBSERVE fields (typed templates; evaluated per query
+# by the runtime monitor, schedule: per_query — one extra observation per step while these
+# exist). Sanity claims about observable state, not spec conformance: the property catalogue
+# stays the single source of spec truth, and these verdicts never enter catalogue findings.
+#   MC-LOG-BOUND        the log's next-write index must stay inside blk[50]: the library's own
+#                       rs>0 append guard never trips (each logged event increments num_se
+#                       through a 4-byte increment that spans into rs, net rs += 255 per event),
+#                       so the bound is what the 50-entry fill can trip at all.
+#   MC-RS-CONSERVATION  capacity contract of the fixed-size log: rs + log_count = 50 after init
+#                       (48 + 2) and after ERASE_LOG (50 + 0); the same bookkeeping breaks it at
+#                       the first logged event. No rs-monotone template is seeded: ERASE_LOG
+#                       legitimately restores rs to 50.
+#   MC-PKTLEN-RESET     reset soundness of pkt_length: every RESET must restore the value the
+#                       first post-RESET OBSERVE of this process saw. Fires under the default
+#                       AUTOSDLS_RESET_TOTAL=0 (documenting the residue); silent under =1.
+invariants:
+  - {id: MC-LOG-BOUND, template: bound, field: log_count, limit: 50,
+     message: mc_log next-write index past the 50-entry log}
+  - {id: MC-RS-CONSERVATION, template: conservation, fields: [rs, log_count], value: 50,
+     message: rs + log_count must stay 50 (M&C log capacity)}
+  - {id: MC-PKTLEN-RESET, template: reset_equals, field: pkt_length,
+     message: RESET must restore pkt_length (reset totality; AUTOSDLS_RESET_TOTAL)}

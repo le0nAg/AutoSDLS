@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>autosdls</groupId>
+    <artifactId>autosdls-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>adapter-api</artifactId>
+  <name>AutoSDLS :: adapter-api</name>
+  <description>The adapter contract: line protocol client, adapter descriptor, SUL bridge and conformance kit.</description>
+
+  <dependencies>
+    <!-- Only the SUL interface: an adapter must never need the learner. -->
+    <dependency>
+      <groupId>de.learnlib</groupId>
+      <artifactId>learnlib-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+    </dependency>
+  </dependencies>
+</project>

@@ -1,0 +1,321 @@
+================================================================================
+SDLS / SDLS-EP ABSTRACT LEARNING ALPHABET  (design artifact)
+================================================================================
+Produced by ~/.claude/skills/protocol-alphabet-extraction from catalogue/spec-ir.json
+(CCSDS 355.1-B-1, 355.0-B-2, 350.11-G-1, 350.5-G-2).
+
+STATUS: this is a DESIGN artifact. The move from AALpy to LearnLib is NOT yet
+decided (see notes/learnlib-migration.md). Only "Alphabet A / Batch A0" is
+drivable by the current CryptoLib C shim (targets/space/cryptolib/adapter/shim/
+sul_shim.c wires TC ingest -> Crypto_Process_Extended_Procedure_Pdu ->
+Crypto_SG_SA_MGMT only). Alphabets B, C, D and the *_BADMAC / ARSN / malformed
+batches need shim entry points that do not exist yet.
+
+Model: MEALY machine (input/output), not DFA.
+SUL role: Recipient (on-board SDLS security function; NASA CryptoLib as a linked C library).
+Harness shape: in-process library, generate-broadly sizing (query cost ~ microseconds).
+Observation channel: CryptoLib int32 status enum (include/crypto_error.h) + Frame Security Report.
+
+Symbol naming: BASE(PARAM) for valid, BASE_QUALIFIER(PARAM) for a mutation variant.
+The base name is kept identical across variants so "which variants of X did we try"
+is a prefix match.
+
+--------------------------------------------------------------------------------
+BINDINGS  (identifiers pinned to a small fixed set, folded into symbol names)
+--------------------------------------------------------------------------------
+SPI:
+  SPI_1        SA under test. Its lifecycle is what we learn. (CryptoLib built-in
+               "EP Testing SA" SPI 14 starts in Unkeyed; a from-Null run needs
+               CREATE_SA support.)
+  SPI_CTRL     Carrier SA that transports the EP command PDUs. One of the reserved
+               values 0 / 65535 (CCSDS 355.1-B-1 4.3.1.2). *** RESERVED ***: every
+               symbol that targets SPI_CTRL MUST be refused by the mapper and
+               return a defined SINK output, never executed (self-destructive:
+               STOP/DELETE/EXPIRE on the carrier bricks the session mid-query).
+  SPI_UNBOUND  An SPI outside the pinned set - exercises lookup / bounds paths.
+  -- boundary values (batch A4, notes/improvements.md §1a; added 2026-09-17) --
+  SPI_MIN      0: lowest SPI, reserved for the EP carrier by 355.1-B-1 §4.3.1.2 (CryptoLib:
+               the clear carrier -> refused when AUTOSDLS_CARRIER=clear, executed under auth).
+  SPI_MAX      The implementation's last SA-table index (CryptoLib NUM_SA-1 = 63, which is the
+               authenticated carrier -> refused under auth, executed under clear).
+  SPI_OOB      First index past the table (CryptoLib 64): the off-by-one probe.
+  SPI_MAX16    65535, the other reserved value; also far outside any table.
+KEY_ID:
+  KEY_A        Follows the full key lifecycle (Pre-Activation -> Active -> Deactivated -> Destroyed).
+  KEY_B        Kept in Pre-Activation. Used only for "rekey with a non-Active key".
+  KEY_UNKNOWN  Unbound key id - lookup failure path.
+  -- boundary values (batch B2) --
+  KEY_MASTER_MAX  Last id of the master-key range (CryptoLib MKID_MAX-1 = 127): OTAR and key
+               management are for session keys, so it must be refused.
+  KEY_RING_MAX Last slot of the key ring (CryptoLib NUM_KEYS-1 = 255, unprovisioned).
+  KEY_RING_OOB First id past the ring (CryptoLib 256): the off-by-one probe.
+ARSN / ARSNW values (batch A5; the A0 SET_ARSN / SET_ARSNW carry zero):
+  ARSN_MAX     All ones over the SA's ARSN length: the counter wrap value.
+  ARSNW_ONE    Window 1 (smallest non-zero); ARSNW_MAX = 255 (largest 8-bit window).
+GVCID:
+  GVCID_1      Single managed channel (SCID 0x0003 / VCID = TC_SDLS_EP_VCID), matches sul_shim.c.
+
+================================================================================
+ALPHABET A - SA MANAGEMENT   (CCSDS 355.1-B-1 §5.5, Table 5-1, Service Group 01/10)
+   SA lifecycle: Null(No SA) -> Unkeyed -> Keyed -> Operational  (fig 2-2)
+================================================================================
+
+--- Batch A0 : lifecycle, valid (drivable today) --------------------------------
+CREATE_SA(SPI_1)
+REKEY_SA(SPI_1, KEY_A)
+START_SA(SPI_1)
+STOP_SA(SPI_1)
+EXPIRE_SA(SPI_1)
+DELETE_SA(SPI_1)
+SET_ARSN(SPI_1)
+SET_ARSNW(SPI_1)
+
+# guard-violation testing for A0 needs NO new symbols: the learner drives each
+# A0 symbol from every reachable state, so "START_SA in Unkeyed", "DELETE_SA in
+# Keyed", "EXPIRE_SA in Operational", "CREATE_SA on an existing SPI" are all
+# explored automatically. Each precondition in spec-ir.json has
+# violation_behaviour = null - the implementation decides, and that is the point.
+
+--- Batch A1 : parameter / cross-machine guard violations (distinct symbols) -----
+REKEY_SA(SPI_1, KEY_B)          # new key not in Active state  (guard g_rekey_sa_key_active)
+REKEY_SA(SPI_1, KEY_UNKNOWN)    # unbound key id
+CREATE_SA(SPI_UNBOUND)          # SPI outside the pinned set
+START_SA(SPI_CTRL)             ## mapper-refused (reserved SPI, self-destructive)
+STOP_SA(SPI_CTRL)             ## mapper-refused
+DELETE_SA(SPI_CTRL)             ## mapper-refused
+EXPIRE_SA(SPI_CTRL)            ## mapper-refused
+
+--- Batch A2 : integrity & anti-replay ------------------------------------------
+START_SA_BADMAC(SPI_1)          # EP command carried under a corrupted MAC on SPI_CTRL
+REKEY_SA_BADMAC(SPI_1, KEY_A)
+START_SA_STALEARSN(SPI_1)       # carrier-frame ARSN below the window  (stale_counter)
+START_SA_FUTUREARSN(SPI_1)      # carrier-frame ARSN above the window  (future_counter)
+
+--- Batch A3 : malformed & boundary --------------------------------------------
+START_SA_TRUNC(SPI_1)           # PDU cut short mid data field
+START_SA_LENBYTES(SPI_1)       ## EP Data Field Length encoded as a BYTE count, not bits
+                               #  (355.1-B-1 5.3.2.3.1 says bits; this is the AutoSDLS
+                               #   TODO "bits vs bytes" - ambiguity a_length_unit)
+START_SA_LENBITS(SPI_1)        ## the same probe for a BYTES-native implementation:
+                               #  length encoded in bits. Each adapter implements the unit that
+                               #  is a mutation for it (alphabet.yaml; added 2026-09-16).
+START_SA_LENMISMATCH(SPI_1)     # declared length != actual data length
+START_SA_ZEROLEN(SPI_1)         # empty data field where one is required
+EP_UNDEFINED_PID(SPI_1)         # valid header, PID not assigned for SG=01 in Table 5-1
+EP_WRONG_SG(SPI_1)              # PID 1011 (Start SA) but Service Group = 11  (a_pid_collision)
+
+--- Batch A4 : SPI boundaries (added 2026-09-17, notes/improvements.md §1a) ------
+# Every A0 operation instantiated at SPI_MIN, SPI_MAX, SPI_OOB and SPI_MAX16 (32 symbols):
+CREATE_SA(X)  REKEY_SA(X, KEY_A)  START_SA(X)  STOP_SA(X)  EXPIRE_SA(X)  DELETE_SA(X)
+SET_ARSN(X)  SET_ARSNW(X)          for X in {SPI_MIN, SPI_MAX, SPI_OOB, SPI_MAX16}
+# Range checks are per handler in CryptoLib (each sa_* does its own `spi < NUM_SA`), so the
+# same boundary is probed once per operation; a handler that answers OK past the table is the
+# finding (sa_setARSN / sa_setARSNW return SUCCESS for any SPI).
+
+--- Batch A5 : ARSN / window value boundaries on SPI_1 ---------------------------
+SET_ARSN(SPI_1, ARSN_MAX)       # counter wrap value (all ones over arsn_len)
+SET_ARSNW(SPI_1, ARSNW_ONE)     # smallest non-zero window
+SET_ARSNW(SPI_1, ARSNW_MAX)     # largest 8-bit window
+START_SA_EDGEARSN(SPI_1)        # carrier-frame ARSN = last accepted + window: the last value
+                                # INSIDE the window (A2's FUTUREARSN is window+1, STALEARSN below)
+
+================================================================================
+ALPHABET B - KEY MANAGEMENT   (CCSDS 355.1-B-1 §5.4, Table 5-1, Service Group 00)
+   Key lifecycle: Pre-Activation -> Active -> Deactivated -> Destroyed  (fig 2-1)
+   (Suspended = defined-but-unused; Compromised = Initiator-only)
+================================================================================
+
+--- Batch B0 : key lifecycle, valid -------------------------------------------
+OTAR(KEY_A)
+ACTIVATE_KEY(KEY_A)
+DEACTIVATE_KEY(KEY_A)
+DESTROY_KEY(KEY_A)
+
+# As with A0, guard violations for these ("ACTIVATE a Destroyed key", "DESTROY an
+# Active key", "OTAR into an occupied slot") are explored by the learner driving
+# each symbol from every reachable key state. All four guards have
+# violation_behaviour = null.
+
+--- Batch B2 : key-id boundaries (added 2026-09-17) -----------------------------
+OTAR(K)  ACTIVATE_KEY(K)  DEACTIVATE_KEY(K)  DESTROY_KEY(K)  REKEY_SA(SPI_1, K)
+                                for K in {KEY_MASTER_MAX, KEY_RING_MAX, KEY_RING_OOB}  (15 symbols)
+
+--- Batch B1 : parameter / integrity variants (distinct symbols) ---------------
+ACTIVATE_KEY(KEY_UNKNOWN)       # unbound key id
+DEACTIVATE_KEY(KEY_UNKNOWN)
+OTAR_BADMAC(KEY_A)             # OTAR is authenticated-encrypted; corrupt the MAC
+OTAR_BADTLV(KEY_A)             # OTAR command with an inconsistent inner TLV length
+                              #  (CryptoLib has CRYPTO_LIB_ERR_OTAR_BAD_TLV_LENGTH)
+
+# cross-machine coupling (Rekey SA needs the new key Active) is covered from
+# Alphabet A by REKEY_SA(SPI_1, KEY_B).
+
+================================================================================
+ALPHABET C - MONITORING & CONTROL   (CCSDS 355.1-B-1 §5.6, Table 5-1, Service Group 11)
+================================================================================
+
+--- Batch C0 : M&C directives ------------------------------------------------
+PING
+LOG_STATUS
+DUMP_LOG
+ERASE_LOG
+SELF_TEST
+ALARM_RESET
+
+# Expected state-local EXCEPT ALARM_RESET, which clears the persistent Alarm Flag
+# (FSR bit 4) - a genuine state change. Confirm PING/LOG_STATUS/DUMP_LOG/ERASE_LOG/
+# SELF_TEST are state-local in an early batch, then drop them from later rounds.
+
+--- Batch C1 : M&C under adverse conditions ----------------------------------
+PING_BADMAC                    # does the Recipient still answer M&C under a bad carrier MAC?
+EP_UNDEFINED_PID_MC            # SG=11, PID not in Table 5-1
+
+================================================================================
+ALPHABET D - DATA PLANE: ApplySecurity / ProcessSecurity   (CCSDS 355.0-B-2 §3.2, §3.3)
+   ProcessSecurity Verification Status Code in {no failure, invalid SPI,
+   MAC verification failure, anti-replay sequence number failure, padding error}
+================================================================================
+
+--- Batch D0 : apply then process -------------------------------------------
+APPLY_VALID                    # harness helper: mint a valid protected TC frame on SPI_1
+                               #  (the frame the PROC_* symbols mutate; SDLS is stateful,
+                               #   fresh IV/ARSN per frame, so there is no static replayable
+                               #   "valid frame" - the mapper captures real bytes)
+APPLY_NO_ACTIVE_SA             # ApplySecurity with no SA active on GVCID_1
+PROC_VALID                     # feed the unmodified last APPLY_VALID output
+PROC_BAD_SPI                   # SPI in the Security Header rewritten to an unknown value
+PROC_BAD_MAC                   # single bit flipped in the MAC field
+PROC_REPLAYED_SN               # resend a previously accepted sequence number
+PROC_SN_OUT_OF_WINDOW          # sequence number just beyond the ARSN window
+PROC_BAD_PAD                   # inconsistent pad-length field
+PROC_TRUNCATED                 # frame shorter than header + trailer
+
+--- Batch D1 : deeper anti-replay / cross-machine --------------------------
+PROC_FUTURE_SN                 # sequence number far in the future
+PROC_WRONG_KEYSTATE           # SPI points to an Operational SA whose key is NOT Active
+                              #  (Bad SA Flag path, 355.1-B-1 4.2.2.5.4.2)
+
+================================================================================
+OUTPUT ALPHABET   (channel: CryptoLib int32 status enum + FSR OBSERVE)
+================================================================================
+OK                 <- CRYPTO_LIB_SUCCESS (0)
+SA_INVALID_STATE   <- CRYPTO_LIB_ERR_SA_NOT_OPERATIONAL (-57), CRYPTO_LIB_ERR_NO_OPERATIONAL_SA (-8)
+KEY_INVALID_STATE  <- CRYPTO_LIB_ERR_KEY_STATE_INVALID (-61), CRYPTO_LIB_ERR_KEY_STATE_TRANSITION_ERROR (-59),
+                      CRYPTO_LIB_ERR_KEY_VALIDATION (-55)
+BAD_SPI            <- CRYPTO_LIB_ERR_SDLS_EP_WRONG_SPI (-62), CRYPTO_LIB_ERR_SPI_INDEX_OOB (-56),
+                      CRYPTO_LIB_ERR_SPI_INDEX_MISMATCH (-60)
+AUTH_FAILED        <- CRYPTO_LIB_ERR_MAC_VALIDATION_ERROR (-21), CRYPTO_LIB_ERR_AUTHENTICATION_ERROR (-15)
+ANTIREPLAY_FAIL    <- CRYPTO_LIB_ERR_ARSN_OUTSIDE_WINDOW (-13), CRYPTO_LIB_ERR_IV_OUTSIDE_WINDOW (-23)
+SVC_TYPE_INVALID   <- CRYPTO_LIB_ERR_INVALID_SA_SERVICE_TYPE (-51), CRYPTO_LIB_ERR_INVALID_SVC_TYPE_WITH_ARSN (-71)
+MALFORMED          <- CRYPTO_LIB_ERR_BAD_TLV_LENGTH (-64), CRYPTO_LIB_ERR_OTAR_BAD_TLV_LENGTH (-65),
+                      CRYPTO_LIB_ERR_INVALID_HEADER (-22), CRYPTO_LIB_ERR_TC_FRAME_LENGTH_MISMATCH (-82),
+                      CRYPTO_LIB_ERR_TC_FRAME_LENGTH_UNDERFLOW (-73), CRYPTO_LIB_ERR_INPUT_FRAME_TOO_SHORT_FOR_TC_STANDARD (-40)
+ALARM_SET          <- FSR bit 4 == 1  (read via a non-perturbing OBSERVE step, not an alphabet symbol)
+EP_NOT_BUILT       <- CRYPTO_LIB_ERR_SDLS_EP_NOT_BUILT (-63)   [BLOCKING: CRYPTO_EPROC build flag is OFF]
+NO_RESPONSE        <- sink: harness/line-protocol failure, no library return   (SINK output)
+ERROR              <- CRYPTO_LIB_ERROR (-1) and any negative code not mapped above
+
+================================================================================
+STATE-READOUT SYMBOLS   (EXCLUDED from the learning alphabet Sigma)
+================================================================================
+Do NOT put these in Sigma - they let the SUL announce its state and make the
+learned model trivially correct. Hold them as an independent labelling oracle:
+after learning, replay each learned state's access sequence, then query one of
+these, and attach the reported state name to the learned state. A learned state
+whose access sequences report two different SA/key states is a real finding.
+
+SA_STATUS_REQUEST(SPI_1)   -> most recent SA state transition, or current state   (355.1-B-1 §3.3.3.9)
+KEY_INVENTORY(KEY_A..KEY_B) -> list of (Key ID, Key State)                         (355.1-B-1 §3.2.3.6)
+KEY_VERIFY(KEY_A)          -> verified / not-verified  (weaker readout)            (355.1-B-1 §3.2.3.5)
+READ_ARSN(SPI_1)           -> current ARSN value  (use to detect drift, not to label state)  (355.1-B-1 §3.3.3.10)
+
+================================================================================
+RISKS  (see alphabet.json "risks" for detail)
+================================================================================
+[blocking]    incomplete_reset      CryptoLib in-memory SA store: reset = Crypto_Shutdown + Crypto_Init.
+                                    Verify NO on-disk SA save file (SA_FILE build flag NOT set).
+[blocking]    build_flag_disabled   CRYPTO_EPROC must be ON. Output EP_NOT_BUILT == misbuild, abort the run.
+[degrading]   counter_drift         ARSN drifts across queries -> spurious ANTIREPLAY_FAIL. Fold SET_ARSN
+                                    into pre(); keep SET_ARSN + stale/future variants in Sigma.
+[degrading]   self_destructive      STOP/DELETE/EXPIRE on SPI_CTRL. Mapper refuses -> SINK output.
+[degrading]   crypto_binding        EP-command / OTAR MACs are over live session state. The mapper builds
+                                    every message live; the *_BADMAC variants flip a byte AFTER minting.
+[informational] state_space_product SA lifecycle x Key lifecycle. Config {SPI_1, KEY_A, KEY_B, GVCID_1}.
+                                    Expect low tens of product states after guards; hundreds => ARSN leak.
+[informational] spec_ambiguity      a_precondition_violation, a_unknown_pid, a_length_unit, a_pid_collision.
+
+================================================================================
+FIRST-RUN RECOMMENDATION
+================================================================================
+1. SimulatorEQOracle against a hand-written 4-state SA model - check mapper wiring.
+2. TTT + RandomWalkEQOracle (~300 queries) on Alphabet A / Batch A0 ONLY - validate
+   reset soundness; reproduce the current AALpy 3-state model
+   (learned-automata/targets/space/cryptolib/10-08-2026-00-09/).
+3. TTT + RandomWpMethodEQOracle for real runs; add batches A1..A3, then B, C, D as
+   shim entry points land.
+Expected SA-lifecycle state count: 3-4 (matches the current AALpy model).
+Full A+B product after guards: low tens.
+
+IMPL_ONLY / DEVIATION WATCH (from the current AALpy learned model):
+ - REKEY_SA accepted (OK) in every state - looser than 355.1-B-1 §3.3.3.3.2.
+ - START_SA/OK and EXPIRE_SA/OK as self-loops in the Unkeyed-equivalent state -
+   guard-not-enforced candidates.
+ - CryptoLib's SA table is statically pre-loaded, so CREATE_SA / DELETE_SA may not
+   behave per spec - the current adapter keeps them anyway "to show what happens".
+
+DATA-PLANE EXPLORATION EXTENSION (D2 / D3)
+  PROC_SAVED          Process identical bytes from the last successful APPLY_VALID/APPLY_TX_VALID.
+                      Retained after processing and lifecycle/key changes; NO_FRAME when empty.
+  PROC_SN_WINDOW_EDGE Mint at receiver ARSN + window (modulo 65536).
+  PROC_SN_ZERO        Mint at sequence number 0.
+  PROC_SN_MAX         Mint at sequence number 65535.
+  PROC_SN_PREVIOUS    Mint at receiver ARSN - 1 (modulo 65536).
+  APPLY_TX_VALID      ApplySecurity using a persistent sender ARSN (initially 2), preserving the
+                      implementation's counter advancement and leaving the receiver ARSN unchanged.
+  NO_FRAME            Harness output: no saved frame; ProcessSecurity was not called.
+
+RESET clears saved frames and restores sender/receiver counters. Failed applies retain saved bytes.
+D2's minted boundary probes retain the D0 template fallback if ApplySecurity cannot mint.
+These are exploration operations; no additional property verdicts are defined for them.
+
+================================================================================
+MALFORMED-FRAME EXTENSION (D4 / D5)
+================================================================================
+Derivation rule (fixed 2026-10-11, before any D4/D5 run; canonical form in
+adapters/cryptolib/harness/main.c): each symbol takes the frame the current state
+would otherwise carry (D4: the valid frame ProcessSecurity is fed; D5: the valid
+plaintext ApplySecurity is given) and mutates exactly the property it names.
+Layout as configured: primary header (5) | segment header (0/1) | SPI (2) | IV |
+SN | pad | data | MAC | FECF (0/2). N = delivered bytes, F = frame-length field
++ 1, M = structural minimum (every header and trailer declared, empty data;
+transmit-side M = headers + FECF, the security header is inserted not delivered).
+Every integrity field not named is recomputed (the FECF); the MAC cannot be
+(ApplySecurity refuses a mutated header; length checks precede MAC verification).
+
+D4 (receive, input to ProcessSecurity):
+  PROC_FL_ZERO          length field 0 (F = 1), delivered bytes unchanged.
+  PROC_FL_SHORT         F = M - 1 (field = M - 2).
+  PROC_FL_LONG          F = N + 1 (field = N).
+  PROC_FL_MAX           F = 1024, the field's maximum (field = 1023).
+  PROC_LEN_MIN_MINUS_1  N = M - 1 delivered bytes, F consistent.
+  PROC_HDR_ONLY         primary header only (N = 5, field = 4).
+  PROC_BAD_FECF         one FECF byte flipped, FECF not recomputed. [profile afl]
+  PROC_NO_FECF          FECF dropped: N and F both reduced by 2. [profile afl]
+  PROC_BAD_MAPID        unmanaged MAP ID in the segment header. [profile afl]
+
+D5 (transmit, input to ApplySecurity):
+  APPLY_FL_ZERO         length field 0 (F = 1), bytes unchanged.
+  APPLY_FL_SHORT        F = M - 1.
+  APPLY_FL_LONG         F = N + 1.
+  APPLY_FL_MAX          F = 1024 (field = 1023).
+  APPLY_LEN_MIN_MINUS_1 N = M - 1, F consistent.
+  APPLY_HDR_ONLY        primary header only.
+  APPLY_OVERSIZE        N + security overhead (SPI 2 + ARSN 2 + MAC 16) = max
+                        frame size + 1: the one bound the transmit side adds.
+
+[profile afl] = only where the channel has an FECF / segment header
+(AUTOSDLS_PROFILE=afl on the cryptolib harness; CAPS-dropped elsewhere, like
+PROC_BAD_PAD). New outputs of these batches: BAD_FECF (-12), FRAME_TOO_LONG
+(-29/-30); -41 joins MALFORMED. The answer is the SUT's status; a crash is
+NO_RESPONSE. These are exploration operations; no additional property verdicts
+are defined for them yet.

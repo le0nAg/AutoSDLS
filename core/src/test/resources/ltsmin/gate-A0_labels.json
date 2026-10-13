@@ -1,0 +1,21 @@
+{
+  "machines" : [ "sa_lifecycle", "key_lifecycle" ],
+  "labels" : {
+    "0" : {
+      "sa_lifecycle" : "Unkeyed",
+      "key_lifecycle" : "Active"
+    },
+    "1" : {
+      "sa_lifecycle" : "Keyed",
+      "key_lifecycle" : "Active"
+    },
+    "2" : {
+      "sa_lifecycle" : "Null",
+      "key_lifecycle" : "Active"
+    },
+    "3" : {
+      "sa_lifecycle" : "Operational",
+      "key_lifecycle" : "Active"
+    }
+  }
+}

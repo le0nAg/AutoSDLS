@@ -1,0 +1,49 @@
+{
+  "protocol": "CCSDS SDLS + SDLS-EP",
+  "spec_ir": "catalogue/spec-ir.json",
+  "partial": true,
+  "partial_reason": "Formulaic standard: message inventory and figures are near-complete, but behaviour on a violated precondition is unspecified for all 15 SA/Key procedure guards. This model is the specified happy path only.",
+  "machines": [
+    {
+      "id": "sa_lifecycle",
+      "initial_state": "Null (No SA)",
+      "states": ["Null (No SA)", "Unkeyed", "Keyed", "Operational"],
+      "transitions": [
+        { "from": "Null (No SA)", "input": "CREATE_SA", "output": "OK", "to": "Unkeyed", "guards": ["SA must not exist"], "spec_ref": "355.1-B-1 §3.3.3.5", "origin": "spec" },
+        { "from": "Unkeyed", "input": "DELETE_SA", "output": "OK", "to": "Null (No SA)", "guards": ["sa == Unkeyed"], "spec_ref": "355.1-B-1 §3.3.3.6", "origin": "spec" },
+        { "from": "Unkeyed", "input": "REKEY_SA", "output": "OK", "to": "Keyed", "guards": ["sa == Unkeyed", "key_lifecycle[new_key] == Active"], "spec_ref": "355.1-B-1 §3.3.3.3", "origin": "spec", "cross_machine": true },
+        { "from": "Keyed", "input": "EXPIRE_SA", "output": "OK", "to": "Unkeyed", "guards": ["sa == Keyed"], "spec_ref": "355.1-B-1 §3.3.3.4", "origin": "spec" },
+        { "from": "Keyed", "input": "START_SA", "output": "OK", "to": "Operational", "guards": ["sa == Keyed"], "spec_ref": "355.1-B-1 §3.3.3.1", "origin": "spec" },
+        { "from": "Operational", "input": "STOP_SA", "output": "OK", "to": "Keyed", "guards": ["sa == Operational"], "spec_ref": "355.1-B-1 §3.3.3.2", "origin": "spec" },
+        { "from": "*", "input": "SET_ARSN", "output": "OK", "to": "self", "guards": ["svc_type in {Auth, AuthEnc}"], "spec_ref": "355.1-B-1 §3.3.3.7", "origin": "spec", "state_local": true },
+        { "from": "*", "input": "SET_ARSNW", "output": "OK", "to": "self", "guards": ["svc_type in {Auth, AuthEnc}"], "spec_ref": "355.1-B-1 §3.3.3.8", "origin": "spec", "state_local": true }
+      ]
+    },
+    {
+      "id": "key_lifecycle",
+      "initial_state": "Pre-Activation",
+      "states": ["Pre-Activation", "Active", "Deactivated", "Destroyed"],
+      "defined_but_unused": ["Suspended", "Compromised"],
+      "transitions": [
+        { "from": "*", "input": "OTAR", "output": "OK", "to": "Pre-Activation", "guards": ["master key in {Pre-Activation, Active}"], "spec_ref": "355.1-B-1 §3.2.3.1", "origin": "spec" },
+        { "from": "Pre-Activation", "input": "ACTIVATE_KEY", "output": "OK", "to": "Active", "guards": ["key == Pre-Activation"], "spec_ref": "355.1-B-1 §3.2.3.2", "origin": "spec" },
+        { "from": "Active", "input": "DEACTIVATE_KEY", "output": "OK", "to": "Deactivated", "guards": ["key == Active"], "spec_ref": "355.1-B-1 §3.2.3.3", "origin": "spec" },
+        { "from": "Deactivated", "input": "DESTROY_KEY", "output": "OK", "to": "Destroyed", "guards": ["key == Deactivated"], "spec_ref": "355.1-B-1 §3.2.3.4", "origin": "spec" },
+        { "from": "Active", "input": "KEY_VERIFY", "output": "verified", "to": "Active", "guards": ["key == Active"], "spec_ref": "355.1-B-1 §3.2.3.5", "origin": "spec", "state_local": true, "readout": true }
+      ]
+    },
+    {
+      "id": "mc_alarm",
+      "initial_state": "Alarm clear",
+      "states": ["Alarm clear", "Alarm set"],
+      "transitions": [
+        { "from": "Alarm set", "input": "ALARM_RESET", "output": "OK", "to": "Alarm clear", "guards": [], "spec_ref": "355.1-B-1 §3.4.3.6", "origin": "spec" },
+        { "from": "Alarm clear", "input": "(bad frame at ProcessSecurity)", "output": "-", "to": "Alarm set", "guards": [], "spec_ref": "355.1-B-1 §4.2.2.4", "origin": "spec", "note": "Alarm Flag persists until reset." }
+      ]
+    }
+  ],
+  "cross_machine_guards": [
+    { "id": "rekey_needs_active_key", "reads": "key_lifecycle", "affects": "sa_lifecycle transition REKEY_SA", "spec_ref": "355.1-B-1 §3.3.3.3.2" },
+    { "id": "bad_sa_if_key_inactive", "reads": "key_lifecycle", "affects": "ProcessSecurity on an Operational SA", "spec_ref": "355.1-B-1 §4.2.2.5.4.2" }
+  ]
+}

@@ -1,0 +1,26 @@
+# ocaml-sdls adapter — https://tangled.org/gazagnaire.org/ocaml-sdls (ISC), OCaml harness.
+# Build with `make build-adapter name=ocaml-sdls`: the library source comes from the build
+# context named in docker-build.args (your local checkout by default); the image is the harness.
+
+name: ocaml-sdls
+protocol: 1
+command: ["docker", "run", "-i", "--rm", "autosdls-adapter-ocaml-sdls"]
+
+# ocaml-sdls reports variants, not integers; the codes below are assigned by the harness
+# (harness/sdls_harness.ml, code_of_*_error) and mapped here onto the shared output alphabet.
+outputs:
+  OK: [0]
+  SA_INVALID_STATE: [1]          # Sa.Invalid_state_transition (the §3.3.3 precondition)
+  KEY_INVALID_STATE: [2]         # Sa.Rekey_rebinds_a_spent_key
+  SVC_TYPE_INVALID: [5]          # Sa.Arsn_requires_authentication
+  MALFORMED: [3, 4, 10, 11, 12, 13, 14, 15, 16, 17]
+                                 # Invalid_arsn_length, Invalid_arsnw, EP/dispatch decode errors
+default: ERROR
+fatal: []
+observe: fsr                     # sa_state readout (int_of_state: 0 Disabled/Null, 1 Unkeyed, 2 Keyed, 3 Operational)
+
+# State RESET leaves the tracked machines in: SPI_1 is created Unkeyed on GVCID (3,4) so the
+# baseline matches CryptoLib (NOTES.md); KEY_A is Active. The property trackers start here.
+initial:
+  sa_lifecycle: Unkeyed
+  key_lifecycle: Active

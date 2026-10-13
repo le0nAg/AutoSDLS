@@ -1,0 +1,228 @@
+{
+  "protocol": "CCSDS SDLS + SDLS Extended Procedures",
+  "role_perspective": {
+    "role": "Recipient",
+    "peer": "Initiator",
+    "note": "The SUL is the on-board / recipient SDLS security function (a linkable library, e.g. NASA CryptoLib). EP Command PDUs travel Initiator->Recipient and are 'receive' events; EP Reply PDUs are 'send'. ApplySecurity is a sending-end function (out of the recipient's learning scope); ProcessSecurity is the receiving-end data-plane function and is in scope."
+  },
+  "documents": [
+    { "id": "355.1-B-1", "title": "Space Data Link Security Protocol—Extended Procedures", "issue": "Blue Book, Issue 1, February 2020", "normative": true, "regime": "formulaic_standard" },
+    { "id": "355.0-B-2", "title": "Space Data Link Security Protocol", "issue": "Blue Book, Issue 2, July 2022", "normative": true, "regime": "formulaic_standard" },
+    { "id": "350.11-G-1", "title": "SDLS Protocol—Extended Procedures—Summary of Concept and Rationale", "issue": "Green Book, Issue 1, 2024", "normative": false, "regime": "mixed" },
+    { "id": "350.5-G-2", "title": "SDLS Protocol—Summary of Concept and Rationale", "issue": "Green Book, Issue 2, 2024", "normative": false, "regime": "mixed" }
+  ],
+
+  "machines": [
+    {
+      "id": "sa_lifecycle",
+      "description": "Security Association state model (per SPI). SA Management service group.",
+      "initial_state": "s_null",
+      "states": [
+        { "id": "s_null", "name": "Null (No SA)", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-2", "pass": "artifact" } },
+        { "id": "s_unkeyed", "name": "Unkeyed", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-2; §2.3.3", "pass": "both" } },
+        { "id": "s_keyed", "name": "Keyed", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-2; §2.3.3", "pass": "both" } },
+        { "id": "s_operational", "name": "Operational", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-2; §2.3.3", "pass": "both" } }
+      ]
+    },
+    {
+      "id": "key_lifecycle",
+      "description": "Cryptographic (session) key state model (per Key ID). Key Management service group. Simplified from CCSDS 352.0-B (Symmetric Key Management).",
+      "initial_state": "s_pre_activation",
+      "states": [
+        { "id": "s_pre_activation", "name": "Pre-Activation", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1; §2.3.2", "pass": "both" } },
+        { "id": "s_active", "name": "Active", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1", "pass": "both" } },
+        { "id": "s_deactivated", "name": "Deactivated", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1", "pass": "both" } },
+        { "id": "s_destroyed", "name": "Destroyed", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1", "pass": "both" } },
+        { "id": "s_suspended", "name": "Suspended", "defined_but_unused": true, "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1 NOTE; §5.4.1.2 NOTE", "pass": "text", "note": "Shown grey in figure 2-1; explicitly NOT used by SDLS-EP." } },
+        { "id": "s_compromised", "name": "Compromised", "defined_but_unused": true, "applies_to_role": "Initiator", "provenance": { "doc": "355.1-B-1", "ref": "figure 2-1 NOTE", "pass": "text", "note": "Initiator-only; no procedure associated. Not reachable/observable at the Recipient." } }
+      ]
+    }
+  ],
+
+  "events": [
+    { "id": "e_otar", "name": "OTAR", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0001", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.1; §5.4.2.1", "pass": "both" } },
+    { "id": "e_key_activation", "name": "Key Activation", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0010", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.2; §5.4.2.2", "pass": "both" } },
+    { "id": "e_key_deactivation", "name": "Key Deactivation", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0011", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.3; §5.4.2.3", "pass": "both" } },
+    { "id": "e_key_verification", "name": "Key Verification", "direction": "receive", "has_reply": true, "reply_event": "e_key_verification_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0100", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.5; §5.4.2.5", "pass": "both" } },
+    { "id": "e_key_verification_reply", "name": "Key Verification Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.5.3.5; §5.4.2.5", "pass": "text" } },
+    { "id": "e_key_destruction", "name": "Key Destruction", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0110", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.4; §5.4.2.4", "pass": "both" } },
+    { "id": "e_key_inventory", "name": "Key Inventory", "direction": "receive", "has_reply": true, "reply_event": "e_key_inventory_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0111", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.6; §5.4.2.6", "pass": "both" } },
+    { "id": "e_key_inventory_reply", "name": "Key Inventory Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.6.3.4", "pass": "text", "note": "Returns (Key ID, Key State) pairs — direct state readout." } },
+
+    { "id": "e_create_sa", "name": "Create SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0001", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.5; §5.5.1.6", "pass": "both" } },
+    { "id": "e_delete_sa", "name": "Delete SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0100", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.6; §5.5.1.7", "pass": "both" } },
+    { "id": "e_rekey_sa", "name": "Rekey SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0110", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.3; §5.5.1.4", "pass": "both" } },
+    { "id": "e_expire_sa", "name": "Expire SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1001", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.4; §5.5.1.5", "pass": "both" } },
+    { "id": "e_start_sa", "name": "Start SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1011", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.1; §5.5.1.2", "pass": "both" } },
+    { "id": "e_stop_sa", "name": "Stop SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1110", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.2; §5.5.1.3", "pass": "both" } },
+    { "id": "e_set_arsn", "name": "Set Anti-Replay Sequence Number", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1010", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.7; §5.5.1.8", "pass": "both" } },
+    { "id": "e_set_arsnw", "name": "Set Anti-Replay Sequence Number Window", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0101", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.8; §5.5.1.9", "pass": "both" } },
+    { "id": "e_read_arsn", "name": "Read Anti-Replay Sequence Number", "direction": "receive", "has_reply": true, "reply_event": "e_read_arsn_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0000", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.10; §5.5.1.11", "pass": "both" } },
+    { "id": "e_read_arsn_reply", "name": "Read ARSN Response", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.10.3.4", "pass": "text" } },
+    { "id": "e_sa_status_request", "name": "SA Status Request", "direction": "receive", "has_reply": true, "reply_event": "e_sa_status_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1111", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.9; §5.5.1.10", "pass": "both" } },
+    { "id": "e_sa_status_reply", "name": "SA Status Request Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.9.3.4", "pass": "text", "note": "Returns the most recent SA state transition, or current state — direct state readout." } },
+
+    { "id": "e_ping", "name": "Ping", "direction": "receive", "has_reply": true, "reply_event": "e_ping_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0001", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.1; §5.6.1.1", "pass": "both" } },
+    { "id": "e_ping_reply", "name": "Ping Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.1.3.3", "pass": "text" } },
+    { "id": "e_log_status", "name": "Log Status Request", "direction": "receive", "has_reply": true, "reply_event": "e_log_status_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0010", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.2; §5.6.1.2", "pass": "both" } },
+    { "id": "e_log_status_reply", "name": "Log Status Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.2.3.4", "pass": "text" } },
+    { "id": "e_dump_log", "name": "Dump Log", "direction": "receive", "has_reply": true, "reply_event": "e_dump_log_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0011", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.3; §5.6.1.3", "pass": "both" } },
+    { "id": "e_dump_log_reply", "name": "Dump Log Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.3.3.4", "pass": "text" } },
+    { "id": "e_erase_log", "name": "Erase Log", "direction": "receive", "has_reply": true, "reply_event": "e_erase_log_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0100", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.4; §5.6.1.4", "pass": "both" } },
+    { "id": "e_erase_log_reply", "name": "Erase Log Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.4.3.4", "pass": "text" } },
+    { "id": "e_self_test", "name": "Self-Test", "direction": "receive", "has_reply": true, "reply_event": "e_self_test_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0101", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.5; §5.6.1.5", "pass": "both" } },
+    { "id": "e_self_test_reply", "name": "Self-Test Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.5.3.4; §3.4.2.5 (result OK/NOK)", "pass": "text" } },
+    { "id": "e_alarm_flag_reset", "name": "Alarm Flag Reset", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0111", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1 (‘Reset Alarm Flag’); §3.4.3.6; §5.6.1.6", "pass": "both" } },
+
+    { "id": "e_process_security", "name": "ProcessSecurity", "direction": "receive", "has_reply": true, "reply_event": "e_process_security_return", "pdu": "pdu_protected_frame", "provenance": { "doc": "355.0-B-2", "ref": "§3.3", "pass": "text", "note": "Data-plane receive function. Consumes a protected TC/TM/AOS/USLP Transfer Frame." } },
+    { "id": "e_process_security_return", "name": "ProcessSecurity Return + Verification Status", "direction": "send", "provenance": { "doc": "355.0-B-2", "ref": "§3.3.3", "pass": "text", "note": "Verification Status Code ∈ {no failure, invalid SPI, MAC verification failure, anti-replay sequence number failure, padding error}." } },
+    { "id": "e_apply_security", "name": "ApplySecurity", "direction": "send", "provenance": { "doc": "355.0-B-2", "ref": "§3.2", "pass": "text", "note": "Sending-end function; from the Recipient's perspective this is out of learning scope but is used by the harness to mint a valid protected frame to feed ProcessSecurity." } }
+  ],
+
+  "variables": [
+    { "id": "v_spi", "name": "Security Parameter Index (SPI)", "kind": "identifier", "persistent": true, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.2; FSR bits 8-23 §4.2.2.6", "pass": "text", "note": "16-bit. Values 0 and 65535 are reserved (355.0-B-1) and used as the EP carrier SA." } },
+    { "id": "v_key_id", "name": "Key ID", "kind": "identifier", "persistent": true, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.2; §5.4.2", "pass": "text" } },
+    { "id": "v_arsn", "name": "Anti-Replay Sequence Number (ARSN)", "kind": "counter", "persistent": true, "reset_by": ["e_set_arsn", "e_rekey_sa", "e_create_sa"], "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.7; FSR bits 24-31 §4.2.2.6.2", "pass": "text", "note": "Managed bit-length. Initialised at SA activation, incremented per Transfer Frame. Drifts across queries — a reset hazard." } },
+    { "id": "v_arsnw", "name": "Anti-Replay Sequence Number Window", "kind": "window", "persistent": true, "reset_by": ["e_set_arsnw", "e_create_sa"], "observable": false, "provenance": { "doc": "355.0-B-2", "ref": "§2.4 (‘Sequence Number Window’); 355.1-B-1 §3.3.3.8", "pass": "text", "note": "Fixed positive delta; a frame whose SN falls outside is discarded." } },
+    { "id": "v_alarm_flag", "name": "Alarm Flag", "kind": "flag", "persistent": true, "reset_by": ["e_alarm_flag_reset"], "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.4 (FSR bit 4)", "pass": "text", "note": "Persistent until explicit reset. Model as STATE, not output." } },
+    { "id": "v_bad_sn_flag", "name": "Bad Sequence Number Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.2 (FSR bit 5)", "pass": "text", "note": "Per-frame, non-persistent." } },
+    { "id": "v_bad_mac_flag", "name": "Bad MAC Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.3 (FSR bit 6)", "pass": "text", "note": "Per-frame, non-persistent." } },
+    { "id": "v_bad_sa_flag", "name": "Bad SA Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4 (FSR bit 7)", "pass": "text", "note": "Set when SPI points to a non-Operational SA, or an Operational SA whose key is not Active, or SA verification failed. Per-frame." } },
+    { "id": "v_sa_service_type", "name": "SA Service Type", "kind": "enum", "persistent": true, "observable": false, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.3.2; 355.0-B-2 §2.3", "pass": "text", "note": "Authentication | Encryption | Authenticated Encryption. Guards Set ARSN / Set ARSNW." } }
+  ],
+
+  "guards": [
+    { "id": "g_start_sa", "expression": "sa_lifecycle == Keyed", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.1.2; step §3.3.3.1.3.4 d)1) 'verify that the specified SA exists and is in the Keyed state'", "pass": "text" } },
+    { "id": "g_stop_sa", "expression": "sa_lifecycle == Operational", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.2.2; step §3.3.3.2.3.4 d)1)", "pass": "text" } },
+    { "id": "g_rekey_sa_unkeyed", "expression": "sa_lifecycle == Unkeyed", "machine": "sa_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.3.2; step §3.3.3.3.3.4 d)1)", "pass": "text" } },
+    { "id": "g_rekey_sa_key_active", "expression": "key_lifecycle[new_key] == Active", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.3.2 'the new key shall be in the Active State'", "pass": "text", "note": "CROSS-MACHINE coupling: Rekey SA reads key_lifecycle." } },
+    { "id": "g_expire_sa", "expression": "sa_lifecycle == Keyed", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.4.2; step §3.3.3.4.3.4 d)1)", "pass": "text" } },
+    { "id": "g_create_sa", "expression": "sa_lifecycle == Null (SA must not exist)", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.2; step §3.3.3.5.3.4 d)1) 'verify that the specified SA does not exist'", "pass": "text" } },
+    { "id": "g_delete_sa", "expression": "sa_lifecycle == Unkeyed", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.6.2; step §3.3.3.6.3.4 d)1)", "pass": "text" } },
+    { "id": "g_set_arsn_service_type", "expression": "v_sa_service_type ∈ {Authentication, Authenticated Encryption}", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.7.2; step §3.3.3.7.3.4 d)1)", "pass": "text" } },
+    { "id": "g_set_arsnw_service_type", "expression": "v_sa_service_type ∈ {Authentication, Authenticated Encryption}", "machine": "sa_lifecycle", "modal": "must", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.8.2; step §3.3.3.8.3.4 d)1)", "pass": "text" } },
+    { "id": "g_sa_status_request_none", "expression": "true (no preconditions)", "machine": "sa_lifecycle", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.9.2 'There are no preconditions for the procedure.'", "pass": "text", "note": "Negative fact: unguarded from every state." } },
+    { "id": "g_read_arsn_none", "expression": "true (no preconditions)", "machine": "sa_lifecycle", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.10.2", "pass": "text" } },
+    { "id": "g_otar_master_key", "expression": "master key in Pre-Activation or Active state; session keys available in Pre-Activation", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.1.2", "pass": "text" } },
+    { "id": "g_key_activation", "expression": "key_lifecycle == Pre-Activation", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.2.2; step §3.2.3.2.3.4 d)", "pass": "text" } },
+    { "id": "g_key_deactivation", "expression": "key_lifecycle == Active", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.3.2; step §3.2.3.3.3.4 d)", "pass": "text" } },
+    { "id": "g_key_destruction", "expression": "key_lifecycle == Deactivated", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.4.2; step §3.2.3.4.3.4 d)", "pass": "text" } },
+    { "id": "g_key_verification", "expression": "key_lifecycle == Active", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.5.2", "pass": "text" } },
+    { "id": "g_key_inventory_none", "expression": "true (no preconditions)", "machine": "key_lifecycle", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.6.2", "pass": "text" } },
+    { "id": "g_mc_none", "expression": "true (no preconditions) — applies to Ping, Log Status, Dump Log, Erase Log, Self-Test, Alarm Flag Reset", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.1.2, §3.4.3.2.2, §3.4.3.3.2, §3.4.3.4.2, §3.4.3.5.2, §3.4.3.6.1", "pass": "text" } },
+    { "id": "g_process_security_sa_operational", "expression": "SA(SPI) in Operational state AND its key in Active state", "machine": "sa_lifecycle", "modal": "shall", "violation_behaviour": "Bad SA Flag set in FSR; frame not processed", "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4.2", "pass": "text" } },
+    { "id": "g_process_security_arsn_window", "expression": "received ARSN within [current, current + ARSNW]", "modal": "shall", "violation_behaviour": "frame discarded; ARSN/window not updated; Bad Sequence Number Flag set", "provenance": { "doc": "355.0-B-2", "ref": "§2.4; 355.1-B-1 §4.2.2.5.2", "pass": "text" } },
+    { "id": "g_process_security_mac", "expression": "MAC over the received frame is valid", "modal": "shall", "violation_behaviour": "Verification Status = failure, code = MAC verification failure; Bad MAC Flag set; no decryption performed", "provenance": { "doc": "355.0-B-2", "ref": "§3.3.3.2, §3.3.3.3 NOTE 2", "pass": "text" } }
+  ],
+
+  "transitions": [
+    { "id": "t_create_sa", "machine": "sa_lifecycle", "arg_source": "s_null", "arg_target": "s_unkeyed", "label": { "event": "e_create_sa", "type": "receive" }, "guards": ["g_create_sa"], "effects": ["initialise SA managed parameters", "set v_sa_service_type", "set v_arsn initial", "set v_arsnw"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_delete_sa", "machine": "sa_lifecycle", "arg_source": "s_unkeyed", "arg_target": "s_null", "label": { "event": "e_delete_sa", "type": "receive" }, "guards": ["g_delete_sa"], "effects": ["erase all managed parameters of the SA"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.6.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_rekey_sa", "machine": "sa_lifecycle", "arg_source": "s_unkeyed", "arg_target": "s_keyed", "label": { "event": "e_rekey_sa", "type": "receive" }, "guards": ["g_rekey_sa_unkeyed", "g_rekey_sa_key_active"], "effects": ["import key(s), ARSN, IV(s) into the SA"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.3.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_expire_sa", "machine": "sa_lifecycle", "arg_source": "s_keyed", "arg_target": "s_unkeyed", "label": { "event": "e_expire_sa", "type": "receive" }, "guards": ["g_expire_sa"], "effects": ["remove all keys from the SA"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.4.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_start_sa", "machine": "sa_lifecycle", "arg_source": "s_keyed", "arg_target": "s_operational", "label": { "event": "e_start_sa", "type": "receive" }, "guards": ["g_start_sa"], "effects": ["add GVC/GMAP ID(s) into the SA"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.1.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_stop_sa", "machine": "sa_lifecycle", "arg_source": "s_operational", "arg_target": "s_keyed", "label": { "event": "e_stop_sa", "type": "receive" }, "guards": ["g_stop_sa"], "effects": ["remove all GVC/GMAP ID(s) from the SA"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.2.3.4 c); figure 2-2", "pass": "both" } },
+    { "id": "t_set_arsn", "machine": "sa_lifecycle", "arg_source": null, "arg_target": "s_keyed", "label": { "event": "e_set_arsn", "type": "receive" }, "guards": ["g_set_arsn_service_type"], "effects": ["replace managed ARSN value"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.7.3.4", "pass": "text", "note": "Self-loop / state-local: no lifecycle transition stated; only an effect on v_arsn. arg_source null = any state where the SA exists with a compatible service type." } },
+    { "id": "t_set_arsnw", "machine": "sa_lifecycle", "arg_source": null, "arg_target": "s_keyed", "label": { "event": "e_set_arsnw", "type": "receive" }, "guards": ["g_set_arsnw_service_type"], "effects": ["replace managed ARSNW value"], "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.8.3.4 'have the following outputs: none'", "pass": "text", "note": "State-local; effect only." } },
+
+    { "id": "t_otar", "machine": "key_lifecycle", "arg_source": null, "arg_target": "s_pre_activation", "label": { "event": "e_otar", "type": "receive" }, "guards": ["g_otar_master_key"], "effects": ["store decrypted session keys in Pre-Active state; master key -> Active"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.1.3.4 c)", "pass": "text", "note": "Introduces keys into Pre-Activation; also a side effect on the master key state." } },
+    { "id": "t_key_activation", "machine": "key_lifecycle", "arg_source": "s_pre_activation", "arg_target": "s_active", "label": { "event": "e_key_activation", "type": "receive" }, "guards": ["g_key_activation"], "effects": ["keys Pre-Active -> Active"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.2.3.4 d); figure 2-1", "pass": "both" } },
+    { "id": "t_key_deactivation", "machine": "key_lifecycle", "arg_source": "s_active", "arg_target": "s_deactivated", "label": { "event": "e_key_deactivation", "type": "receive" }, "guards": ["g_key_deactivation"], "effects": ["keys Active -> Deactivated"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.3.3.4 d); figure 2-1", "pass": "both" } },
+    { "id": "t_key_destruction", "machine": "key_lifecycle", "arg_source": "s_deactivated", "arg_target": "s_destroyed", "label": { "event": "e_key_destruction", "type": "receive" }, "guards": ["g_key_destruction"], "effects": ["keys Deactivated -> Destroyed; no record retained"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.4.3.4 c); figure 2-1", "pass": "both" } },
+    { "id": "t_key_verification", "machine": "key_lifecycle", "arg_source": "s_active", "arg_target": "s_active", "label": { "event": "e_key_verification", "type": "receive" }, "guards": ["g_key_verification"], "effects": [], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.5; figure 2-1 (Key Verification is a self-loop on Active)", "pass": "both" } },
+
+    { "id": "t_alarm_flag_reset", "machine": "mc", "arg_source": null, "arg_target": null, "label": { "event": "e_alarm_flag_reset", "type": "receive" }, "guards": ["g_mc_none"], "effects": ["v_alarm_flag := 0"], "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.6.2.3 d)", "pass": "text", "note": "The only M&C procedure with a persistent effect: clears the Alarm Flag." } }
+  ],
+
+  "pdus": [
+    {
+      "id": "pdu_ep_command",
+      "name": "Extended Procedures PDU (command)",
+      "fields": [
+        { "name": "procedure_type", "bits": 1, "mandatory": true, "fixed_value": "0 (command)" },
+        { "name": "user_flag", "bits": 1, "mandatory": true, "fixed_value": "0 (CCSDS-defined)" },
+        { "name": "service_group", "bits": 2, "mandatory": true },
+        { "name": "procedure_identification", "bits": 4, "mandatory": true },
+        { "name": "ep_data_field_length", "bits": 16, "mandatory": true, "live_computed": true },
+        { "name": "ep_data_field", "bits": "variable, octet-aligned", "mandatory": false }
+      ],
+      "provenance": { "doc": "355.1-B-1", "ref": "figure 5-2; §5.3.2", "pass": "both", "note": "Tag = 8 bits (1+1+2+4). Length field is IN BITS and octet-aligned (§5.3.2.3.1). Right-justified values (§5.3.2.1.2 NOTE 1). TLV nesting allowed." }
+    },
+    {
+      "id": "pdu_ep_reply",
+      "name": "Extended Procedures PDU (reply)",
+      "fields": [
+        { "name": "procedure_type", "bits": 1, "mandatory": true, "fixed_value": "1 (reply)" },
+        { "name": "user_flag", "bits": 1, "mandatory": true, "fixed_value": "0" },
+        { "name": "service_group", "bits": 2, "mandatory": true },
+        { "name": "procedure_identification", "bits": 4, "mandatory": true },
+        { "name": "ep_data_field_length", "bits": 16, "mandatory": true, "live_computed": true },
+        { "name": "ep_data_field", "bits": "variable", "mandatory": false }
+      ],
+      "provenance": { "doc": "355.1-B-1", "ref": "figure 5-2; §5.3.2", "pass": "both" }
+    },
+    {
+      "id": "pdu_create_sa_data",
+      "name": "Create SA command data field (managed-parameter block after the SPI)",
+      "fields": [
+        { "name": "spi", "bits": 16, "mandatory": true },
+        { "name": "sa_service_type_bits", "bits": 2, "mandatory": true, "managed_parameter": false },
+        { "name": "iv_field_len", "bits": 6, "mandatory": true, "managed_parameter": true },
+        { "name": "sn_field_len", "bits": 6, "mandatory": true, "managed_parameter": true },
+        { "name": "pl_field_len", "bits": 2, "mandatory": true, "managed_parameter": true },
+        { "name": "mac_field_len", "bits": 8, "mandatory": true, "managed_parameter": true },
+        { "name": "encryption_cipher_suite", "bits": "length-prefixed", "mandatory": true, "managed_parameter": true },
+        { "name": "iv", "bits": "length-prefixed", "mandatory": true, "managed_parameter": true },
+        { "name": "authentication_cipher_suite", "bits": "length-prefixed", "mandatory": true, "managed_parameter": true },
+        { "name": "authentication_bit_mask", "bits": "16-bit length prefix + value", "mandatory": true, "managed_parameter": true },
+        { "name": "arsn", "bits": "length-prefixed", "mandatory": true, "managed_parameter": true },
+        { "name": "arsn_window", "bits": "length-prefixed", "mandatory": true, "managed_parameter": true }
+      ],
+      "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.3.2; §5.5.1.6 (fig 5-16)", "pass": "text", "note": "Layout confirmed against targets/space/_common/pdu.py:create_sa_payload." }
+    },
+    {
+      "id": "pdu_protected_frame",
+      "name": "Protected TC/TM/AOS/USLP Transfer Frame (ProcessSecurity input)",
+      "fields": [
+        { "name": "transfer_frame_primary_header", "bits": "40 (TC)", "mandatory": true },
+        { "name": "security_header", "bits": "SPI + IV + SN + PL, per SA", "mandatory": true, "live_computed": true },
+        { "name": "frame_data_field", "bits": "variable", "mandatory": true },
+        { "name": "security_trailer_mac", "bits": "per SA MAC length", "mandatory": false, "live_computed": true }
+      ],
+      "provenance": { "doc": "355.0-B-2", "ref": "§2.3; §3.3.2", "pass": "text" }
+    }
+  ],
+
+  "constraints": [
+    { "id": "c_transport_protection", "kind": "transport_protection", "statement": "All EP Service Command PDUs shall only be transmitted over an SDLS channel protected by authentication or authenticated encryption.", "affects": ["e_otar", "e_key_activation", "e_key_deactivation", "e_key_verification", "e_key_destruction", "e_key_inventory", "e_create_sa", "e_delete_sa", "e_rekey_sa", "e_expire_sa", "e_start_sa", "e_stop_sa", "e_set_arsn", "e_set_arsnw", "e_read_arsn", "e_sa_status_request", "e_ping", "e_log_status", "e_dump_log", "e_erase_log", "e_self_test", "e_alarm_flag_reset"], "provenance": { "doc": "355.1-B-1", "ref": "§4.3.1.1", "pass": "text" } },
+    { "id": "c_reserved_spi", "kind": "reserved_identifier", "statement": "SPI values 0 (all zeros) and 65535 (all ones) are reserved and may be used to carry EP Service PDUs.", "affects": ["v_spi"], "provenance": { "doc": "355.1-B-1", "ref": "§4.3.1.2; § (baseline mode, p.5-33)", "pass": "text" } },
+    { "id": "c_self_affecting", "kind": "self_affecting_operation", "statement": "To avoid unintentional loss of control of an SA, it is generally good practice to use a different SA from the one being affected by the EP Service Command PDU.", "affects": ["e_stop_sa", "e_delete_sa", "e_expire_sa"], "provenance": { "doc": "355.1-B-1", "ref": "§4.3.1.2 NOTE", "pass": "text", "note": "modal = 'good practice' (not 'shall'). The mapper must still refuse a symbol that targets the carrier SA." } },
+    { "id": "c_arsn_drift", "kind": "resource_limit", "statement": "ARSN is initialised at SA activation and incremented per Transfer Frame; a frame outside the sequence-number window is discarded.", "affects": ["v_arsn", "e_process_security"], "provenance": { "doc": "355.0-B-2", "ref": "§2.4; §2.5", "pass": "text", "note": "Reset hazard for active learning: fold Set ARSN into pre()." } },
+    { "id": "c_algorithm_agnostic", "kind": "algorithm_choice", "statement": "SDLS is cryptographic-algorithm agnostic; cipher suites and lengths are managed parameters set at Create SA.", "affects": ["pdu_create_sa_data"], "provenance": { "doc": "355.0-B-2", "ref": "§1.6.3; §2.3", "pass": "text" } }
+  ],
+
+  "ambiguities": [
+    { "id": "a_precondition_violation", "description": "For every SA-management and key-management procedure the spec states 'Preconditions for the Procedure' but does NOT state what the Recipient does when a command arrives with the precondition violated. The step text says 'verify that ...' without an else-branch. Behaviour is implementation-defined — the highest-value thing to learn.", "readings": ["reject with an error and no state change", "silently ignore (no-op)", "apply the transition anyway (guard not enforced)"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.*, §3.3.3.* 'Preconditions' clauses vs step d) 'verify that ...'", "pass": "text" } },
+    { "id": "a_unknown_pid", "description": "Handling of a syntactically valid EP PDU carrying an undefined Procedure Identification. The TLV rationale says unrecognised messages 'will simply be skipped', but this is stated as a rationale for the format, not as a normative requirement.", "readings": ["skip / ignore the PDU", "reject with a parse error", "log a security event"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.1.2", "pass": "text" } },
+    { "id": "a_length_unit", "description": "EP Data Field Length 'shall signal the length ... in bits' and 'shall be octet-aligned'. An implementation that reads/writes the field as a byte count instead of a bit count is non-conformant, but the spec does not say how a Recipient reacts to a length that is internally inconsistent. (This is the 'bits vs bytes' item in the AutoSDLS TODO.)", "readings": ["strict bit-count parse, reject mismatch", "tolerant parse (accept either unit)", "trust the length field over the actual data length"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.2.3.1–2; cross-check targets/space/_common/pdu.py LengthEncoding", "pass": "both" } },
+    { "id": "a_service_group_01_10", "description": "SA-management procedures may use Service Group '01' (SAs for Initiator->Recipient traffic) or '10' (Recipient->Initiator traffic). Which the Recipient accepts for a given SPI, and whether it rejects the other, is not fully pinned down.", "readings": ["accept both", "accept only the direction matching the SA's own direction"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.2.2.2.3.3–4; table 5-1", "pass": "text" } },
+    { "id": "a_pid_collision", "description": "Procedure Identification values are only unique WITHIN a service group (e.g. 0001 = OTAR in KM, = Create SA in SA-mgmt, = Ping in M&C). Dispatch correctness depends entirely on the 2-bit Service Group field being read first.", "readings": [], "provenance": { "doc": "355.1-B-1", "ref": "table 5-1", "pass": "text" } }
+  ],
+
+  "gaps": [
+    { "kind": "unspecified_violation_behaviour", "description": "All 15 guards g_start_sa, g_stop_sa, g_rekey_sa_unkeyed, g_rekey_sa_key_active, g_expire_sa, g_create_sa, g_delete_sa, g_set_arsn_service_type, g_set_arsnw_service_type, g_otar_master_key, g_key_activation, g_key_deactivation, g_key_destruction, g_key_verification have violation_behaviour = null.", "elements": ["g_start_sa", "g_stop_sa", "g_rekey_sa_unkeyed", "g_rekey_sa_key_active", "g_expire_sa", "g_create_sa", "g_delete_sa", "g_set_arsn_service_type", "g_set_arsnw_service_type", "g_otar_master_key", "g_key_activation", "g_key_deactivation", "g_key_destruction", "g_key_verification"] },
+    { "kind": "missing_source_state", "description": "Set ARSN and Set ARSNW have no stated lifecycle source/target state — only a guard on service type and an effect on a managed variable. Treated as state-local self-loops; arg_source left null.", "elements": ["t_set_arsn", "t_set_arsnw"] },
+    { "kind": "no_outgoing_transition", "description": "key_lifecycle state 'Destroyed' is terminal (no record retained, cannot be used even to decrypt). This is intended monotonicity, not an error, but flagged so a diff does not treat a learned re-entry to Pre-Activation via OTAR-into-a-destroyed-slot as conformant without analysis.", "elements": ["s_destroyed"] },
+    { "kind": "unreachable_state", "description": "key_lifecycle 'Suspended' has no procedure and is explicitly unused; 'Compromised' is Initiator-only. Neither is reachable or observable at the Recipient.", "elements": ["s_suspended", "s_compromised"] },
+    { "kind": "unused_event", "description": "e_apply_security is a sending-end function; it is retained only because the harness needs it to mint a valid protected frame for e_process_security. It is not part of the Recipient's learnable input alphabet.", "elements": ["e_apply_security"] },
+    { "kind": "cross_document_conflict", "description": "No hard contradiction found between 355.1-B-1 and 355.0-B-2. The two are complementary (EP procedures vs core data plane). Green Books 350.11-G-1 / 350.5-G-2 are informative and consistent with the Blue Books for the state figures.", "elements": [] }
+  ],
+
+  "coverage": {
+    "states": 10,
+    "events": 33,
+    "transitions": 18,
+    "guards": 22,
+    "by_pass": { "artifact_only": 1, "text_only": 20, "both": 30 }
+  }
+}

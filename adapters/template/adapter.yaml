@@ -1,0 +1,62 @@
+# AutoSDLS adapter descriptor — see adapter-api/PROTOCOL.md §5.
+# Copy this directory (make add-adapter name=<x>) and edit every field.
+
+name: template            # must equal the name the harness announces in HELLO
+protocol: 1
+
+# How AutoSDLS starts the harness. Relative paths resolve against this directory.
+# For a containerised SUT: ["docker", "run", "-i", "--rm", "autosdls-adapter-template"]
+command: ["./harness/fake-harness.sh"]
+# Harness policies are envs of the command (PROTOCOL.md §4.1). A local binary inherits AutoSDLS's
+# environment; a docker command passes them through by name, e.g.
+#   ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "autosdls-adapter-template"]
+#   AUTOSDLS_RESET=reinit|sequence   reinit (default) = full re-seed, the total reset; sequence =
+#                                    protocol-level navigation back to the baseline, no re-seed
+#                                    (opt-in robustness mode, notes/detecting-resource-leaks.md).
+# The fake harness also scripts the data-plane symbols of batches D0/D1 (APPLY_*, PROC_*): the
+# contract an adapter's ApplySecurity/ProcessSecurity path is expected to honour, see fake-harness.sh.
+
+# Raw STATUS code -> abstract output symbol. Every symbol here must be in the
+# run's output alphabet (catalogue/alphabet.yaml). Unlisted codes -> `default`.
+outputs:
+  OK: [0]
+  SA_INVALID_STATE: [-8, -57]
+  KEY_INVALID_STATE: [-55, -59, -61]
+  BAD_SPI: [-56, -60, -62]
+  AUTH_FAILED: [-15, -21]
+  ANTIREPLAY_FAIL: [-13, -23]
+  SVC_TYPE_INVALID: [-51, -71]
+  MALFORMED: [-22, -40, -64, -65, -73, -82]
+default: ERROR
+
+# Codes that mean the SUT is misconfigured/misbuilt: abort the run instead of learning garbage.
+fatal: []
+
+# Optional transport time limits in milliseconds (PROTOCOL.md §4). Omit or 0 = unbounded (the
+# default; a valid adapter that answers promptly is unaffected). When set, an interaction that
+# exceeds its limit is treated as UNRESPONSIVE: the process is force-terminated and, for a
+# `docker run` command, its container is removed (an injected --name), so a killed docker client
+# never leaves a live instance. A timeout is reported distinctly from a process exit, a malformed
+# response, or a refusal — it does not by itself establish a crash or a vulnerability.
+# timeouts:
+#   startup_ms: 15000   # handshake (HELLO + CAPS) on start
+#   request_ms: 8000    # a single STEP / RESET / OBSERVE
+#   shutdown_ms: 5000   # QUIT on close, and the teardown/cleanup allowance
+
+# fsr | none — whether OBSERVE returns a Frame Security Report readout. The fake harness reports its
+# lifecycle state (sa_state=1|2|3, CryptoLib's numbering).
+observe: fsr
+
+# OBSERVE fields that name the tracked machines' states: the labelling oracle of `autosdls ltsmin`
+# and the state observation `equivalence.sound_bbc` closes hypotheses under (PROTOCOL.md §2). Sound
+# BBC is relative to this readout being a state function of the implementation: two positions with
+# equal readouts behave the same from then on. Declare every field that matters.
+readout:
+  sa_lifecycle:
+    field: sa_state
+    values: {1: Unkeyed, 2: Keyed, 3: Operational}
+
+# Optional: lifecycle state RESET leaves each tracked machine in (property catalogue `machine`
+# names). Omit to start the trackers from the standard's initial states (Null / PreActivation).
+initial:
+  sa_lifecycle: Unkeyed

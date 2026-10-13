@@ -1,0 +1,25 @@
+# end of implementation specific
+bin/*
+!bin/.gitkeep
+learned-automata/*
+!learned-automata/.gitkeep
+__pycache__/
+.pytest_cache/
+
+# maven
+target/
+
+# Local research and development context
+/notes/
+
+# build results
+*.o
+*.a
+*.so
+*.class
+*.jar
+*.pyc
+_build/
+# C test binaries (built by make test)
+adapters/cryptolib/harness/test_ep_build
+adapter-api/codec-c/test_sdlsep_codec

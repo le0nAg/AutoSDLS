@@ -1,0 +1,19 @@
+digraph cryptolib_sa_lifecycle {
+s0 [label="s0"];
+s1 [label="s1"];
+s2 [label="s2"];
+s0 -> s2 [label="REKEY_SA/OK"];
+s0 -> s0 [label="START_SA/OK"];
+s0 -> s0 [label="STOP_SA/SA_INVALID_STATE"];
+s0 -> s0 [label="EXPIRE_SA/OK"];
+s1 -> s1 [label="REKEY_SA/OK"];
+s1 -> s1 [label="START_SA/OK"];
+s1 -> s2 [label="STOP_SA/OK"];
+s1 -> s1 [label="EXPIRE_SA/OK"];
+s2 -> s2 [label="REKEY_SA/OK"];
+s2 -> s1 [label="START_SA/OK"];
+s2 -> s2 [label="STOP_SA/SA_INVALID_STATE"];
+s2 -> s0 [label="EXPIRE_SA/OK"];
+__start0 [shape=none, label=""];
+__start0 -> s0 [label=""];
+}

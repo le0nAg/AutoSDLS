@@ -1,0 +1,3 @@
+(executable
+ (name sdls_harness)
+ (libraries sdls fmt))

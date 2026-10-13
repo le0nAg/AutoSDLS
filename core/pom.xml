@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>autosdls</groupId>
+    <artifactId>autosdls-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>core</artifactId>
+  <name>AutoSDLS :: core</name>
+  <description>Learner, conformance tester, checker, orchestrator, reporter and CLI.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>autosdls</groupId>
+      <artifactId>adapter-api</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- LearnLib -->
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-api</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-util</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-cache</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-statistics</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-membership-oracles</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-equivalence-oracles</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-property-oracles</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-counterexamples</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-drivers-simulator</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-ttt</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-lsharp</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-adt</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-kearns-vazirani</artifactId></dependency>
+    <dependency><groupId>de.learnlib</groupId><artifactId>learnlib-lstar</artifactId></dependency>
+
+    <!-- AutomataLib -->
+    <dependency><groupId>net.automatalib</groupId><artifactId>automata-api</artifactId></dependency>
+    <!-- LTSmin cross-check of the property catalogue (autosdls ltsmin); needs the etf2lts-mc / ltsmin-convert binaries -->
+    <dependency><groupId>net.automatalib</groupId><artifactId>automata-modelchecking-ltsmin</artifactId></dependency>
+    <dependency><groupId>net.automatalib</groupId><artifactId>automata-core</artifactId></dependency>
+    <dependency><groupId>net.automatalib</groupId><artifactId>automata-util</artifactId></dependency>
+    <dependency><groupId>net.automatalib</groupId><artifactId>automata-serialization-dot</artifactId></dependency>
+
+    <dependency><groupId>info.picocli</groupId><artifactId>picocli</artifactId></dependency>
+    <dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>2.0.16</version>
+      <scope>runtime</scope>
+    </dependency>
+  </dependencies>
+
+  <properties>
+    <!-- AutomataLib reads this once at JVM startup. Empty means search PATH. -->
+    <ltsmin.path></ltsmin.path>
+  </properties>
+
+  <profiles>
+    <profile>
+      <id>ltsmin-linux</id>
+      <activation>
+        <os><name>Linux</name><arch>amd64</arch></os>
+        <property><name>!env.LTSMIN_PATH</name></property>
+      </activation>
+      <properties>
+        <ltsmin.path>${project.build.directory}/ltsmin/v3.0.2/bin</ltsmin.path>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.googlecode.maven-download-plugin</groupId>
+            <artifactId>download-maven-plugin</artifactId>
+            <version>1.11.2</version>
+            <executions>
+              <execution>
+                <id>download-ltsmin</id>
+                <phase>generate-resources</phase>
+                <goals><goal>wget</goal></goals>
+                <configuration>
+                  <url>https://github.com/utwente-fmt/ltsmin/releases/download/v3.0.2/ltsmin-v3.0.2-linux.tgz</url>
+                  <sha256>9112846d1b3f6c4db25179a5712ffc25b98c4c26799250875cba859808de07a1</sha256>
+                  <unpack>true</unpack>
+                  <outputDirectory>${project.build.directory}/ltsmin</outputDirectory>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>ltsmin-env</id>
+      <activation><property><name>env.LTSMIN_PATH</name></property></activation>
+      <properties>
+        <ltsmin.path>${env.LTSMIN_PATH}</ltsmin.path>
+      </properties>
+    </profile>
+  </profiles>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <automatalib.ltsmin.path>${ltsmin.path}</automatalib.ltsmin.path>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals><goal>shade</goal></goals>
+            <configuration>
+              <finalName>autosdls</finalName>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>autosdls.core.cli.AutoSdls</mainClass>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
