@@ -138,6 +138,19 @@ public final class ValidationScope {
         return out;
     }
 
+    /**
+     * {@link #incompatibilities} plus the adapter's initial tracker states: what keeps an old
+     * model's predictions from being compared with this target's observations. Build differences
+     * are not included; version-regression comparisons need them recorded, not rejected.
+     */
+    public List<String> comparisonIncompatibilities(String adapterName, Map<Integer, String> codeToOutput,
+                                                    String defaultOutput, Map<String, String> initialStates) {
+        List<String> out = incompatibilities(adapterName, codeToOutput, defaultOutput, null);
+        Object initial = info == null ? null : info.get("adapter_initial");
+        if (!initialStates.equals(initial)) out.add("recorded initial states are missing or differ from target: " + initial);
+        return out;
+    }
+
     /** SUT-build fields recorded at learning time that differ now (unknown on either side is skipped). */
     public List<String> identityDifferences(Map<String, Object> current) {
         if (info == null || !(info.get("identity") instanceof Map<?, ?> learned)) return List.of();

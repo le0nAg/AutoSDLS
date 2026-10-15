@@ -67,6 +67,11 @@ exploration:
   transition_pairs:                 # prefer adjacent transition pairs not yet exercised
     continuations: 2
     unguided_share: 0.25
+  # Strategy reference_models: previously learned models challenge every hypothesis (their
+  # disagreements with it, and their characterizing suffixes after its histories). Each needs
+  # its _info.json context with the same adapter, status mapping and initial states.
+  # reference_models:
+  #   - {id: v131, model: learned-automata/<run>/<name>.dot, context: learned-automata/<run>/<name>_info.json}
 
 seed: 0
 

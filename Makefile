@@ -54,7 +54,7 @@ adapter  ?= adapters/$(name)
 
 seeds    ?= 5
 
-.PHONY: explore-bench validate-bench validate build test add-adapter adapter-check reset-check build-adapter learn check check-ref monitor ltsmin stress diff report properties clean
+.PHONY: discover explore-bench validate-bench validate build test add-adapter adapter-check reset-check build-adapter learn check check-ref monitor ltsmin stress diff report properties clean
 
 build:
 	mvn -q -B package -DskipTests
@@ -125,6 +125,10 @@ ltsmin: $(JAR)
 stress: $(JAR)
 	@if [ -z "$(model)" ] || [ -z "$(name)" ]; then echo "Error: model=<learned .dot> name=<adapter> required"; exit 1; fi
 	$(AUTOSDLS) stress "$(model)" --adapter "$(adapter)" $(args)
+
+discover: $(JAR)
+	@if [ -z "$(name)" ]; then echo "Error: name=<adapter> required"; exit 1; fi
+	$(AUTOSDLS) discover --adapter "$(adapter)" $(args)
 
 validate: $(JAR)
 	@if [ -z "$(model)" ] || [ -z "$(name)" ]; then echo "Error: model=<learned .dot> name=<adapter> required"; exit 1; fi

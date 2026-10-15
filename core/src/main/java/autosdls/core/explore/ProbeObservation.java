@@ -21,7 +21,7 @@ public record ProbeObservation(String id, String purpose, String replayOf, Probe
                                List<String> observed, int firstMismatch, Completion completion, String reason,
                                int sinkFrom, long symbols, long resets, long millis) {
 
-    public enum Completion { MATCHED, MISMATCHED, INCOMPLETE }
+    public enum Completion { MATCHED, MISMATCHED, INCOMPLETE, OBSERVED }
 
     public static final int SCHEMA_VERSION = 1;
 

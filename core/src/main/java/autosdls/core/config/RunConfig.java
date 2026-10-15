@@ -59,6 +59,8 @@ public final class RunConfig {
     public static final class Exploration {
         public static final List<String> STRATEGIES = List.of("bounded_sequences", "cycles", "alternative_histories",
                 "trace_frontier", "transition_pairs");
+        /** Strategies that also need previously learned models ({@code reference_models:}); never implied by the above. */
+        public static final List<String> MODEL_STRATEGIES = List.of("reference_models");
         /** The strategies run when none are configured; the later two are opt-in until measured (improvements.md 1.a). */
         public static final List<String> DEFAULT_STRATEGIES = List.of("bounded_sequences", "cycles", "alternative_histories");
 
@@ -93,6 +95,17 @@ public final class RunConfig {
         public int pairContinuations = 2;
         public double pairUnguidedShare = 0.25;
         public int freshReplays = 2;
+        /** Previously learned models ({@code reference_models} strategy); words only, never membership answers. */
+        public List<ReferenceModel> referenceModels = new ArrayList<>();
+
+        /** {@code model}: a DOT; {@code context}: its {@code _info.json}, else the sibling one. */
+        public record ReferenceModel(String id, String model, String context) {
+            public ReferenceModel {
+                if (id == null || id.isBlank() || model == null || model.isBlank()) {
+                    throw new IllegalArgumentException("exploration.reference_models entries need id and model");
+                }
+            }
+        }
 
         /** Positive bounds, known strategies, strictly increasing checkpoints. */
         public void validate() {
@@ -118,12 +131,19 @@ public final class RunConfig {
             if (maxGenericDepth < 0) throw new IllegalArgumentException("exploration.continuations.max_generic_depth must be >= 0");
             if (strategies.isEmpty()) throw new IllegalArgumentException("exploration.strategies is empty");
             for (String s : strategies) {
-                if (!STRATEGIES.contains(s)) {
-                    throw new IllegalArgumentException("unknown exploration strategy '" + s + "' (" + String.join("|", STRATEGIES) + ")");
+                if (!STRATEGIES.contains(s) && !MODEL_STRATEGIES.contains(s)) {
+                    throw new IllegalArgumentException("unknown exploration strategy '" + s + "' ("
+                            + String.join("|", STRATEGIES) + "|" + String.join("|", MODEL_STRATEGIES) + ")");
                 }
             }
             if (strategies.stream().distinct().count() != strategies.size()) {
                 throw new IllegalArgumentException("exploration.strategies lists a strategy twice: " + strategies);
+            }
+            if (strategies.contains("reference_models") == referenceModels.isEmpty()) {
+                throw new IllegalArgumentException("exploration.reference_models must be listed exactly when the reference_models strategy is selected");
+            }
+            if (referenceModels.stream().map(ReferenceModel::id).distinct().count() != referenceModels.size()) {
+                throw new IllegalArgumentException("exploration.reference_models ids must be distinct");
             }
             if (repetitionCheckpoints.isEmpty()) throw new IllegalArgumentException("exploration.cycles.repetition_checkpoints is empty");
             for (int i = 0; i < repetitionCheckpoints.size(); i++) {
@@ -163,6 +183,13 @@ public final class RunConfig {
                     "max_probes", frontierMaxProbes));
             m.put("transition_pairs", Map.of("continuations", pairContinuations, "unguided_share", pairUnguidedShare));
             m.put("fresh_replays", freshReplays);
+            m.put("reference_models", referenceModels.stream().map(r -> {
+                Map<String, Object> e = new java.util.LinkedHashMap<>();
+                e.put("id", r.id());
+                e.put("model", r.model());
+                e.put("context", r.context());
+                return e;
+            }).toList());
             return m;
         }
 
@@ -175,7 +202,7 @@ public final class RunConfig {
         @SuppressWarnings("unchecked")
         static Exploration overlay(Exploration x, Map<String, Object> y) {
             keys("exploration", y, Set.of("enabled", "budget", "strategies", "access", "bounded_sequences", "cycles",
-                    "continuations", "confirmation", "trace_frontier", "transition_pairs"));
+                    "continuations", "confirmation", "trace_frontier", "transition_pairs", "reference_models"));
             if (y.get("enabled") != null) x.enabled = bool("enabled", y.get("enabled"));
             Map<String, Object> b = section(y, "budget", Set.of("per_hypothesis_symbols", "total_symbols", "max_query_length",
                     "lookahead", "max_generation_steps"));
@@ -221,8 +248,21 @@ public final class RunConfig {
             Map<String, Object> tp = section(y, "transition_pairs", Set.of("continuations", "unguided_share"));
             if (tp.get("continuations") != null) x.pairContinuations = num("transition_pairs.continuations", tp.get("continuations")).intValue();
             if (tp.get("unguided_share") != null) x.pairUnguidedShare = num("transition_pairs.unguided_share", tp.get("unguided_share")).doubleValue();
+            if (y.containsKey("reference_models")) {
+                if (!(y.get("reference_models") instanceof List<?> l)) throw new IllegalArgumentException("exploration.reference_models must be a list");
+                x.referenceModels = new ArrayList<>();
+                for (Object o : l) {
+                    if (!(o instanceof Map<?, ?> r)) throw new IllegalArgumentException("exploration.reference_models entries must be mappings");
+                    keys("exploration.reference_models", (Map<String, Object>) r, Set.of("id", "model", "context"));
+                    x.referenceModels.add(new ReferenceModel(str(r.get("id")), str(r.get("model")), str(r.get("context"))));
+                }
+            }
             x.validate();
             return x;
+        }
+
+        private static String str(Object o) {
+            return o == null ? null : String.valueOf(o);
         }
 
         @SuppressWarnings("unchecked")
@@ -482,6 +522,8 @@ public final class RunConfig {
     /** {@code validation:}; validated when loaded, used only by {@code autosdls validate}. */
     public Validation validation = new Validation();
 
+    public autosdls.core.discover.DiscoveryConfig discovery = new autosdls.core.discover.DiscoveryConfig();
+
     /**
      * Settings that cannot run together. The legacy repetition oracle keeps its own meaning, so
      * enabling it next to the exploration portfolio is rejected rather than silently running both.
@@ -493,6 +535,7 @@ public final class RunConfig {
                     + "exclusive: the cycles strategy with repetition_checkpoints covers repeated self-loops");
         }
         exploration.validate();
+        discovery.validate();
     }
 
     public static RunConfig defaults() {
@@ -552,6 +595,10 @@ public final class RunConfig {
             if (!(y.get("validation") instanceof Map<?, ?> va)) throw new IllegalArgumentException("validation must be a mapping");
             c.validation = Validation.parse((Map<String, Object>) va);
         }
+        if (y.containsKey("discovery")) {
+            if (!(y.get("discovery") instanceof Map<?, ?> d)) throw new IllegalArgumentException("discovery must be a mapping");
+            c.discovery = autosdls.core.discover.DiscoveryConfig.parse(d);
+        }
         c.validate();
         return c;
     }
@@ -578,6 +625,7 @@ public final class RunConfig {
         m.put("stop_on_first", stopOnFirst);
         m.put("confirm", confirm);
         m.put("exploration", exploration.describe());
+        m.put("discovery", discovery.describe());
         return m;
     }
 }

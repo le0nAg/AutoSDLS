@@ -78,8 +78,9 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
         this(settings, strategies, 0, sul, sink, hypothesisId, log);
     }
 
-    ExplorationOracle(RunConfig.Exploration settings, List<ExplorationStrategy> strategies, long seed, SUL<String, String> sul,
-                      EvidenceSink sink, IntSupplier hypothesisId, PrintStream log) {
+    /** @param strategies built by {@link #strategies(List, List)} when {@code reference_models} needs loaded models */
+    public ExplorationOracle(RunConfig.Exploration settings, List<ExplorationStrategy> strategies, long seed, SUL<String, String> sul,
+                             EvidenceSink sink, IntSupplier hypothesisId, PrintStream log) {
         settings.validate();
         this.settings = settings;
         this.strategies = List.copyOf(strategies);
@@ -106,6 +107,11 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
 
     /** Strategy instances for the given ids ({@link RunConfig.Exploration#STRATEGIES}). */
     public static List<ExplorationStrategy> strategies(List<String> ids) {
+        return strategies(ids, List.of());
+    }
+
+    /** As {@link #strategies(List)}; {@code references} feed {@link ReferenceModels} (loaded with {@link ReferenceModels#load}). */
+    public static List<ExplorationStrategy> strategies(List<String> ids, List<ReferenceModels.Reference> references) {
         List<ExplorationStrategy> out = new ArrayList<>();
         for (String id : ids) {
             out.add(switch (id) {
@@ -114,6 +120,13 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
                 case AlternativeHistories.ID -> new AlternativeHistories();
                 case TraceFrontier.ID -> new TraceFrontier();
                 case TransitionPairs.ID -> new TransitionPairs();
+                case ReferenceModels.ID -> {
+                    if (references.isEmpty()) {
+                        throw new IllegalArgumentException("exploration strategy reference_models needs loaded reference models "
+                                + "(exploration.reference_models, adapter-backed learn runs only)");
+                    }
+                    yield new ReferenceModels(references);
+                }
                 default -> throw new IllegalArgumentException("unknown exploration strategy '" + id + "'");
             });
         }
@@ -133,6 +146,7 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
         int sinkTrimmed;
         int incomplete;
         int skippedOverBudget;
+        final Map<String, Integer> reference = new LinkedHashMap<>();
         boolean drained;
         boolean totalShort;
         final List<Probe> deferred = new ArrayList<>();
@@ -155,6 +169,7 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
             m.put("trimmed_at_sink", sinkTrimmed);
             m.put("deferred_unrun", deferred.size());
             m.put("skipped_over_budget", skippedOverBudget);
+            if (strategy instanceof ReferenceModels) m.put("reference_agreement", reference);
             return m;
         }
     }
@@ -205,6 +220,13 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
                     ProbeObservation o = executor.execute(p.inputs().asList(), p.origin(), ctx.hypothesis(), id, "exploration", null);
                     l.executed++;
                     ctx.cover(o.executed(), o.firstMismatch() < 0 ? o.executed().size() : o.firstMismatch());
+                    ReferenceModels.Reference ref = l.strategy instanceof ReferenceModels rm ? rm.referenceOf(p.origin()) : null;
+                    List<String> refPrediction = ref == null ? null : ReferenceModels.predict(ref, o.executed());
+                    if (refPrediction != null && o.completion() == ProbeObservation.Completion.MATCHED
+                            && !refPrediction.equals(o.observed())) {
+                        // R disagreed with H here, and the SUT sided with H: comparison evidence, no refinement
+                        l.reference.merge(ReferenceModels.Agreement.MATCHES_HYPOTHESIS.name(), 1, Integer::sum);
+                    }
                     if (o.completion() == ProbeObservation.Completion.INCOMPLETE) {
                         l.incomplete++;
                         unresolved.add(Map.of("hypothesis", id, "execution", o.id(), "kind", "INCOMPLETE_PROBE",
@@ -218,17 +240,29 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
                             used[0] += n;
                             return true;
                         });
-                        sink.counterexample(c.toJson());
+                        Map<String, Object> record = c.toJson();
+                        if (ref != null) {
+                            ReferenceModels.Agreement agreement = c.outcome() == Confirmer.Outcome.INCONSISTENT
+                                    ? ReferenceModels.Agreement.UNSTABLE
+                                    : c.outcome() == Confirmer.Outcome.REPRODUCED && refPrediction != null
+                                    ? ReferenceModels.classify(o.observed(), refPrediction, o.expected()) : null;
+                            record = new LinkedHashMap<>(record);
+                            record.put("reference", ref.id());
+                            record.put("reference_prediction", refPrediction);
+                            record.put("reference_agreement", agreement == null ? null : agreement.name());
+                            if (agreement != null) l.reference.merge(agreement.name(), 1, Integer::sum);
+                        }
+                        sink.counterexample(record);
                         if (c.outcome() == Confirmer.Outcome.REPRODUCED) {
                             Word<String> word = Word.fromList(o.mismatchPrefix());
                             found = new DefaultQuery<>(Word.epsilon(), word, Word.fromList(o.observed()));
                             l.status = Status.COUNTEREXAMPLE_FOUND;
                             remember(word, p.origin(), o.firstMismatch());
-                            round.put("counterexample", c.toJson());
+                            round.put("counterexample", record);
                             log.println("[explore] H" + id + ": " + l.strategy.id() + " counterexample " + word
                                     + " (SUT " + o.observed().getLast() + ", hypothesis " + o.expected().getLast() + ")");
                         } else {
-                            Map<String, Object> u = new LinkedHashMap<>(c.toJson());
+                            Map<String, Object> u = new LinkedHashMap<>(record);
                             u.put("kind", c.outcome().name());
                             unresolved.add(u);
                             log.println("[explore] H" + id + ": mismatch " + o.mismatchPrefix() + " " + c.outcome()
@@ -405,6 +439,11 @@ public final class ExplorationOracle implements MealyEquivalenceOracle<String, S
         m.put("total_budget_exhausted", totalExhausted);
         if (traces != null) m.put("trace_tree", traces.toJson());
         m.put("final_round_completed", finalRoundCompleted());
+        for (ExplorationStrategy st : strategies) {
+            if (st instanceof ReferenceModels rm) {
+                m.put("reference_models", rm.references().stream().map(ReferenceModels.Reference::metadata).toList());
+            }
+        }
         m.put("rounds", rounds);
         m.put("unresolved_evidence", unresolved);
         return m;

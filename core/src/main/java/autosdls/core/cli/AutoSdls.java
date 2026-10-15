@@ -47,7 +47,8 @@ import picocli.CommandLine.Parameters;
         AutoSdls.Report.class,
         AutoSdls.Monitor.class, 
         AutoSdls.Diff.class,
-        AutoSdls.Validate.class
+        AutoSdls.Validate.class,
+        AutoSdls.Discover.class
         }
     )
 
@@ -732,6 +733,72 @@ public final class AutoSdls implements Callable<Integer> {
                 System.err.println("[diff] written to " + json);
             }
             return diff.equivalent() ? 0 : 1;
+        }
+    }
+
+    @Command(name = "discover", mixinStandardHelpOptions = true,
+            description = "Replay and mutate old model paths and corpora; recognize patterns on fresh SUT traces. "
+                    + "Exit 0 = configured work completed/generated, 1 = reproduced finding, 3 = limited/incomplete, 2 = error. "
+                    + "No safety or equivalence verdict is produced.")
+    static class Discover implements Callable<Integer> {
+        @Option(names = {"-a", "--adapter"}, required = true, description = "target adapter directory")
+        Path adapter;
+
+        @Option(names = {"-o", "--out"}, required = true, description = "new or empty output directory")
+        Path out;
+
+        @Option(names = "--generate-only", description = "export candidates without starting the target; CAPS remain unchecked")
+        boolean generateOnly;
+
+        @CommandLine.Mixin
+        ConfigOptions opts = new ConfigOptions();
+
+        @Override
+        public Integer call() throws IOException {
+            try {
+                RunConfig c = opts.resolve();
+                if (Files.exists(out)) {
+                    try (var files = Files.list(out)) {
+                        if (files.findAny().isPresent()) throw new IllegalArgumentException("output directory is not empty: " + out);
+                    }
+                }
+                AdapterDescriptor d = AdapterDescriptor.load(adapter);
+                LearnAlphabet alphabet = AlphabetLoader.load(c.alphabet).select(c.batches);
+                d.validateAgainst(alphabet.outputs());
+                var sources = autosdls.core.discover.DiscoverySources.load(c.discovery, d);
+                var imported = autosdls.core.discover.DiscoverySources.imports(c.discovery);
+                if (sources.isEmpty() && imported.isEmpty()) throw new IllegalArgumentException("discovery needs sources, corpora, or traces");
+                var patterns = PropertyCatalogue.load(c.properties);
+                java.util.Set<String> caps = null;
+                if (!generateOnly) {
+                    try (var process = d.open()) { caps = process.capabilities(); }
+                    if (caps != null) {
+                        var supported = caps;
+                        var missing = alphabet.inputs().stream().filter(i -> !supported.contains(autosdls.adapter.Symbols.toWire(i))).toList();
+                        if (!missing.isEmpty()) throw new IllegalArgumentException("target CAPS do not cover selected inputs: " + missing);
+                    }
+                }
+                var identity = autosdls.core.report.RunIdentity.of(d, caps, List.of(), c.alphabet);
+                identity.put("adapter_outputs", d.codeToOutput());
+                identity.put("adapter_default_output", d.defaultOutput());
+                identity.put("adapter_initial", d.initialStates());
+                for (var source : sources) {
+                    if (source.metadata().get("recorded_identity") instanceof java.util.Map<?, ?> prior) {
+                        source.metadata().put("identity_differences", autosdls.core.report.RunIdentity.buildDifferences(prior, identity));
+                    }
+                }
+                var target = new autosdls.core.discover.DiscoveryRun.Target(alphabet.inputs(), alphabet.outputs(),
+                        d.initialStates(), d.invariants(), identity);
+                var result = autosdls.core.discover.DiscoveryRun.run(autosdls.core.validate.SulFactory.adapter(d), target,
+                        c.discovery, c.seed, imported, sources, patterns, out, generateOnly, System.err);
+                System.out.println("discovery " + result.status() + " — " + out.resolve("discovery_report.md"));
+                if (result.status().equals("FAILED")) return 2;
+                if (result.confirmed() > 0) return 1;
+                return result.status().equals("INCOMPLETE") || result.status().equals("LIMITED") ? 3 : 0;
+            } catch (IllegalArgumentException | autosdls.adapter.AdapterException e) {
+                System.err.println("[discover] " + e.getMessage());
+                return 2;
+            }
         }
     }
 

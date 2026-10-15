@@ -52,6 +52,7 @@ public final class ProbeExecutor {
     }
 
     /**
+     * @param hyp optional prediction; null records observations without a comparison
      * @param stopAtMismatch {@code false}: run the whole word, still recording the first mismatch
      *                       (a reset check compares the complete observed word, not the prediction)
      */
@@ -65,7 +66,7 @@ public final class ProbeExecutor {
         int mismatch = -1;
         int sinkFrom = -1;
         long resetsBefore = resets;
-        ProbeObservation.Completion completion = ProbeObservation.Completion.MATCHED;
+        ProbeObservation.Completion completion = hyp == null ? ProbeObservation.Completion.OBSERVED : ProbeObservation.Completion.MATCHED;
         String reason = null;
         RuntimeException abort = null;
         boolean started = false;
@@ -77,7 +78,7 @@ public final class ProbeExecutor {
                 throw e;
             }
             started = true;
-            Integer cur = hyp.getInitialState();
+            Integer cur = hyp == null ? null : hyp.getInitialState();
             for (String i : word) {
                 String exp = cur == null ? null : hyp.getOutput(cur, i);
                 String got = sul.step(i);
@@ -86,7 +87,7 @@ public final class ProbeExecutor {
                 expected.add(exp);
                 observed.add(got);
                 if (sinkFrom < 0 && PropertySpec.isLostOutput(got)) sinkFrom = executed.size() - 1;
-                if (!got.equals(exp) && mismatch < 0) {
+                if (hyp != null && !got.equals(exp) && mismatch < 0) {
                     mismatch = executed.size() - 1;
                     completion = ProbeObservation.Completion.MISMATCHED;
                     if (stopAtMismatch) break;

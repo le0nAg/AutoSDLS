@@ -23,6 +23,7 @@ import autosdls.core.alphabet.AlphabetLoader;
 import autosdls.core.alphabet.LearnAlphabet;
 import autosdls.core.config.RunConfig;
 import autosdls.core.explore.ExplorationOracle;
+import autosdls.core.explore.ReferenceModels;
 import autosdls.core.explore.JsonlEvidenceSink;
 import autosdls.core.ltsmin.LtsminCheck;
 import autosdls.core.ltsmin.LtsminClause;
@@ -133,12 +134,30 @@ public final class LearnRun {
             Map<String, Object> extra = new LinkedHashMap<>();
             extra.put("adapter", descriptor.name());
             extra.put("adapter_outputs", descriptor.codeToOutput());
+            extra.put("adapter_default_output", descriptor.defaultOutput());
             extra.put("adapter_initial", descriptor.initialStates());
             extra.put("identity", autosdls.core.report.RunIdentity.of(descriptor, adapter.capabilities(),
                     selected.inputs().stream().filter(s -> !usable.inputs().contains(s)).toList(), cfg.alphabet));
             return learn(adapterSul, adapterSul.traceLog(), usable, descriptor.initialStates(), descriptor.readouts(),
                          descriptor.stateReadout(), descriptor.invariants(), cfg, outDir, modelName, extra);
         }
+    }
+
+    /**
+     * The {@code exploration.reference_models}, checked against the adapter context the run records
+     * in {@code extraStats}; a run without that context (simulators) cannot compare old models.
+     */
+    @SuppressWarnings("unchecked")
+    private static List<ReferenceModels.Reference> referenceModels(RunConfig cfg, Map<String, Object> extraStats) throws IOException {
+        if (cfg.exploration.referenceModels.isEmpty()) return List.of();
+        if (extraStats == null || !(extraStats.get("adapter") instanceof String adapter)
+                || !(extraStats.get("adapter_outputs") instanceof Map<?, ?> outputs)) {
+            throw new IllegalArgumentException("exploration.reference_models needs an adapter-backed learn run");
+        }
+        return ReferenceModels.load(cfg.exploration.referenceModels, adapter, (Map<Integer, String>) outputs,
+                (String) extraStats.get("adapter_default_output"),
+                (Map<String, String>) extraStats.getOrDefault("adapter_initial", Map.of()),
+                (Map<String, Object>) extraStats.get("identity"));
     }
 
     /** {@link #learn} with no adapter readout declared (simulators, tests). */
@@ -209,7 +228,8 @@ public final class LearnRun {
         // tester on the counted, uncached SUL; its evidence streams next to the model.
         JsonlEvidenceSink evidence = cfg.exploration.enabled ? new JsonlEvidenceSink(outDir.resolve("exploration"), modelName) : null;
         ExplorationOracle exploration = evidence == null ? null
-                : new ExplorationOracle(cfg.exploration, cfg.seed, counted, evidence, recorder::count, System.err);
+                : new ExplorationOracle(cfg.exploration, ExplorationOracle.strategies(cfg.exploration.strategies,
+                        referenceModels(cfg, extraStats)), cfg.seed, counted, evidence, recorder::count, System.err);
         ConformanceProgress conformance = new ConformanceProgress((hyp, ins) -> {
             if (repetition != null) {
                 DefaultQuery<String, Word<String>> ce = repetition.findCounterExample(hyp, ins);

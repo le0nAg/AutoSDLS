@@ -141,6 +141,21 @@ class RunConfigExplorationTest {
     }
 
     @Test
+    void referenceModelsAreParsedAndTiedToTheirStrategy() throws IOException {
+        RunConfig c = load("exploration:\n  strategies: [reference_models, cycles]\n"
+                + "  reference_models:\n    - {id: v131, model: old/m.dot, context: old/m_info.json}\n");
+        assertEquals("v131", c.exploration.referenceModels.getFirst().id());
+        assertEquals("old/m_info.json", c.exploration.referenceModels.getFirst().context());
+        rejects("exploration:\n  strategies: [reference_models]\n", "reference_models must be listed");
+        rejects("exploration:\n  reference_models: [{id: a, model: m.dot}]\n", "reference_models must be listed");
+        rejects("exploration:\n  strategies: [reference_models]\n  reference_models: [{id: a}]\n", "need id and model");
+        rejects("exploration:\n  strategies: [reference_models]\n  reference_models: [{id: a, model: m.dot, modle: x}]\n",
+                "unknown key 'modle'");
+        rejects("exploration:\n  strategies: [reference_models]\n"
+                + "  reference_models: [{id: a, model: m.dot}, {id: a, model: n.dot}]\n", "distinct");
+    }
+
+    @Test
     void shippedRunYamlLoads() throws IOException {
         RunConfig c = RunConfig.load(Path.of("../config/run.yaml"));
         assertFalse(c.exploration.enabled);
