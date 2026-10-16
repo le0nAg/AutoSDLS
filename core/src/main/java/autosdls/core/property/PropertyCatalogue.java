@@ -23,6 +23,11 @@ public final class PropertyCatalogue {
     private PropertyCatalogue() {}
 
     public static List<PropertySpec> load(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            // relative default (config/run.yaml): the usual cause is running outside the repo root
+            throw new IOException("property catalogue not found at " + dir.toAbsolutePath()
+                    + " (run from the AutoSDLS repository root or pass --properties)");
+        }
         List<Path> files;
         try (Stream<Path> s = Files.list(dir)) {
             files = s.filter(p -> p.getFileName().toString().endsWith(".yaml")).sorted().toList();
