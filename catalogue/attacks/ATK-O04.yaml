@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O04
+title: key lifecycle guard bypassed with effect
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- B0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- KEY-G8.e
+- KEY-G9.e
+- KEY-G10.e
+nl: ACTIVATE/DEACTIVATE/DESTROY take effect outside their precondition key state (e.g. a destroyed key
+  brought back).

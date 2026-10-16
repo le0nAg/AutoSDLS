@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O07
+title: malformed OTAR accepted
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- CVE-2025-46672
+- CVE-2025-46675
+status: ready
+carrier: auth
+batches:
+- B0
+- B1
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- AM-5
+nl: An OTAR PDU with a malformed key TLV is accepted. The CVEs concern an unchecked OTAR result leading
+  to unauthorised key installation; this monitor covers the reporting half only.

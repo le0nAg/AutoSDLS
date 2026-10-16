@@ -1,0 +1,21 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O03
+title: SA lifecycle guard bypassed with effect
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- SA-G1.e
+- SA-G2.e
+- SA-G4.e
+- SA-G6.e
+nl: START/STOP/EXPIRE/DELETE succeed and take effect outside their precondition state (e.g. an SA started
+  without a key).

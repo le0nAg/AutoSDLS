@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L07
+title: replayed or withheld EP command takes effect
+attacker: A_link
+goal: G-fresh
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- A2
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- EP-2.r
+- EP-2.e
+nl: A captured EP command replayed below the carrier window, or a withheld one delivered beyond it, is
+  executed.

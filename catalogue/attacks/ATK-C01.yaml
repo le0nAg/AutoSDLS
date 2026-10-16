@@ -1,0 +1,27 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-C01
+title: replay after SA re-initialisation
+attacker: A_link
+goal: G-fresh
+kind: chain
+source:
+- threat-model
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+- D2
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- AM-2.e
+steps:
+- role: env
+  what: frame applied and accepted once (APPLY_VALID · PROC_SAVED/OK)
+- role: env
+  what: CREATE_SA(SPI_1)/OK on the live SA (ATK-O01; an operator re-provisioning it)
+- role: atk
+  what: 'the captured bytes replayed: PROC_SAVED/OK'
+nl: If re-initialising a live SA (ATK-O01) also resets its anti-replay state, every frame captured before
+  the re-initialisation becomes replayable. Hypothesis until a witness is replayed.

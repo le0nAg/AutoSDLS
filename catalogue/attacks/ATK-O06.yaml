@@ -1,0 +1,21 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O06
+title: malformed EP PDU executed
+attacker: A_op
+goal: G-int
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- A3
+- C1
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- EP-3.r
+- EP-3.e
+nl: A truncated, length-inconsistent, undefined-PID or wrong-service-group EP PDU is executed. Under carrier=clear
+  this is also an A_link attack.

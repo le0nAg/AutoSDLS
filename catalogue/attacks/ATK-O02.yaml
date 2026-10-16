@@ -1,0 +1,17 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O02
+title: SA rekeyed outside Unkeyed
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- SA-G3.e
+nl: REKEY_SA from Keyed or Operational changes the SA (key swapped under live traffic).

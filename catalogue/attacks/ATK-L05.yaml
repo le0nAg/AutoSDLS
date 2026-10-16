@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L05
+title: byte-identical frame replay accepted
+attacker: A_link
+goal: G-fresh
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+- D2
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- AM-1
+nl: The exact bytes of a frame the receiver already accepted are accepted again, with no lifecycle event
+  in between (PROC_SAVED twice).

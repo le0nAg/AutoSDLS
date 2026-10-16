@@ -1,0 +1,22 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L06
+title: forged EP command takes effect
+attacker: A_link
+goal: G-int
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- A2
+- B1
+- C1
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- EP-1.r
+- EP-1.e
+nl: An EP command under a corrupted carrier MAC is not answered AUTH_FAILED (.r), or changes the SA lifecycle
+  (.e). Only .e is an attack on its own; .r alone is a reporting deviation.

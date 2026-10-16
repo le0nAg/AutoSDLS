@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O05
+title: SA keyed with a key that is not Active
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- A1
+- B0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- XM-1
+- XM-2
+nl: REKEY_SA succeeds with a pre-activation, deactivated, unknown or out-of-ring key.

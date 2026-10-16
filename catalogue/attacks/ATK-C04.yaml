@@ -1,0 +1,25 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-C04
+title: OTAR without a valid check, then rekey to the installed key
+attacker: A_op
+goal: G-key
+kind: chain
+source:
+- CVE-2025-46672
+- CVE-2025-46675
+status: needs_symbol
+carrier: auth
+batches:
+- B0
+- B1
+- A0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+steps:
+- role: atk
+  what: OTAR whose integrity check fails but whose result is not checked
+- role: atk
+  what: ACTIVATE_KEY then REKEY_SA to the installed key
+nl: Needs an OTAR symbol carrying attacker-chosen key material with a failing inner MAC, and the key id
+  it installs as a REKEY_SA parameter.

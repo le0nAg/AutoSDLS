@@ -1,0 +1,18 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L02
+title: frame at an already-accepted sequence number accepted
+attacker: A_link
+goal: G-fresh
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- DP-2
+nl: A frame carrying the last accepted sequence number (the attacker holds one by capture) is accepted.

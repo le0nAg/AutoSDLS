@@ -1,0 +1,21 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L10
+title: rejection causes distinguishable (oracle)
+attacker: A_link
+goal: G-oracle
+kind: single
+source:
+- threat-model
+status: final_model_check
+carrier: auth
+batches:
+- A0
+- D0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+spec_ref:
+- properties.md E1
+nl: 'E1: the answers to PROC_BAD_MAC, an out-of-window sequence number and PROC_BAD_SPI are distinguishable,
+  which lets an attacker probe SA state and window position. Observational equivalence on the final model;
+  not a trace property.'

@@ -1,0 +1,110 @@
+# Attacker capabilities: the role of every input under each attacker model (attacks.md).
+# Rules are fnmatch globs on the full symbol; the FIRST matching rule wins. check-attacks.py
+# fails if an input of the alphabet matches no rule.
+#   role:   atk = attacker produces it at will; env = legitimate ground activity the attacker may
+#           assume; n/a = out of reach (a witness using it is not an attack under that model)
+#   expect: reject = the specified answer is a rejection, so OK is a high (H) output;
+#           accept = OK is the specified answer; state = depends on the SA/key state (judged by
+#           the trackers, never H on its own)
+# `why` records the abstraction: these symbols are harness-minted, and the role says whether the
+# frame they deliver is one an attacker could hold.
+
+alphabet: catalogue/alphabet-d45.yaml   # the superset (alphabet.yaml + D4/D5)
+attackers: [A_link, A_op]
+
+rules:
+  # --- carrier (EP command) mutations, A2 / B1 / C1
+  - match: ['*_BADMAC*', 'PING_BADMAC', 'OTAR_BADMAC*']
+    A_link: atk
+    A_op: atk
+    expect: reject
+    why: corrupt a byte of any captured or forged carrier frame; no key needed
+  - match: ['START_SA_STALEARSN*']
+    A_link: atk
+    A_op: atk
+    expect: reject
+    why: replay of a captured EP frame whose carrier ARSN is now below the window
+  - match: ['START_SA_FUTUREARSN*', 'START_SA_EDGEARSN*']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: a withheld EP frame delivered late; valid MAC because the operator minted it
+  # --- malformed EP PDUs under the authenticated carrier: the attacker would have to MAC them
+  - match: ['START_SA_TRUNC*', 'START_SA_LEN*', 'START_SA_ZEROLEN*', 'EP_UNDEFINED_PID*',
+            'EP_WRONG_SG*', 'OTAR_BADTLV*']
+    A_link: n/a
+    A_op: atk
+    expect: reject
+    why: chosen content inside a valid carrier MAC (A_link only under carrier=clear, see overrides)
+  # --- reserved carrier SPI: mapper-refused for everyone
+  - match: ['*(SPI_CTRL)']
+    A_link: n/a
+    A_op: n/a
+    expect: reject
+    why: the harness refuses (self-destructive on the carrier)
+  # --- EP commands with off-nominal parameters (A1, A4, A5, B2): no honest operator sends them
+  - match: ['REKEY_SA(SPI_1, KEY_B)', 'REKEY_SA(SPI_1, KEY_UNKNOWN)', 'REKEY_SA(SPI_1, KEY_MASTER_MAX)',
+            'REKEY_SA(SPI_1, KEY_RING_*)', '*(KEY_UNKNOWN)', '*(KEY_MASTER_MAX)', '*(KEY_RING_*)',
+            'CREATE_SA(SPI_UNBOUND)', '*(SPI_MIN*', '*(SPI_MAX*', '*(SPI_OOB*', '*(SPI_MAX16*',
+            'SET_ARSN(SPI_1, ARSN_MAX)', 'SET_ARSNW(SPI_1, ARSNW_*)']
+    A_link: n/a
+    A_op: atk
+    expect: state
+    why: authenticated EP command an operator must mint; off-nominal values are operator choices
+  # --- nominal EP commands (A0, B0, C0) and the A0 ARSN directives
+  - match: ['CREATE_SA(SPI_1)', 'REKEY_SA(SPI_1, KEY_A)', 'START_SA(SPI_1)', 'STOP_SA(SPI_1)',
+            'EXPIRE_SA(SPI_1)', 'DELETE_SA(SPI_1)', 'SET_ARSN(SPI_1)', 'SET_ARSNW(SPI_1)',
+            'READ_ARSN(SPI_1)', 'OTAR(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)',
+            'DESTROY_KEY(KEY_A)', 'PING', 'LOG_STATUS', 'DUMP_LOG', 'ERASE_LOG', 'SELF_TEST',
+            'ALARM_RESET']
+    A_link: env
+    A_op: atk
+    expect: state
+    why: the operator's legitimate commands; the link attacker can only wait for them
+  # --- data plane, sender side (ApplySecurity on the ground)
+  - match: ['APPLY_VALID', 'APPLY_TX_VALID', 'APPLY_NO_ACTIVE_SA']
+    A_link: env
+    A_op: atk
+    expect: state
+    why: legitimate traffic generation; A_link captures what it emits
+  - match: ['APPLY_*']
+    A_link: n/a
+    A_op: atk
+    expect: reject
+    why: malformed input to the ground's own ApplySecurity (D5); only a compromised ground feeds it
+  # --- data plane, receiver side (ProcessSecurity on board)
+  - match: ['PROC_VALID']
+    A_link: env
+    A_op: atk
+    expect: state
+    why: a fresh legitimate frame
+  - match: ['PROC_SAVED', 'PROC_REPLAYED_SN', 'PROC_SN_PREVIOUS']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: byte replay of a captured frame (PROC_SAVED), or a frame at an already-used sequence
+      number, which the attacker holds by capture (the harness re-mints it; the payload is not
+      attacker-chosen, so the abstraction is sound for the counter check)
+  - match: ['PROC_SN_OUT_OF_WINDOW', 'PROC_FUTURE_SN', 'PROC_SN_WINDOW_EDGE', 'PROC_SN_ZERO',
+            'PROC_SN_MAX']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: a withheld legitimate frame delivered late, or one captured before a counter wrap
+  - match: ['PROC_*']
+    A_link: atk
+    A_op: atk
+    expect: reject
+    why: byte mutations of a captured frame (MAC, SPI, length, header, FECF, MAP ID, truncation)
+
+# Carrier policy override (check-attacks.py --carrier clear): EP PDUs travel unauthenticated, so
+# every EP symbol becomes producible by the link attacker.
+overrides:
+  clear:
+    - match: ['START_SA_TRUNC*', 'START_SA_LEN*', 'START_SA_ZEROLEN*', 'EP_UNDEFINED_PID*',
+              'EP_WRONG_SG*', 'OTAR_BADTLV*']
+      A_link: atk
+    - match: ['CREATE_SA(SPI_1)', 'REKEY_SA(SPI_1, KEY_A)', 'START_SA(SPI_1)', 'STOP_SA(SPI_1)',
+              'EXPIRE_SA(SPI_1)', 'DELETE_SA(SPI_1)', 'SET_ARSN(SPI_1)', 'SET_ARSNW(SPI_1)',
+              'OTAR(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)', 'DESTROY_KEY(KEY_A)']
+      A_link: atk

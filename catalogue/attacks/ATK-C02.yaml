@@ -1,0 +1,26 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-C02
+title: replay across a rekey or stop/start cycle
+attacker: A_link
+goal: G-fresh
+kind: chain
+source:
+- threat-model
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+- D2
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- AM-3.e
+steps:
+- role: env
+  what: frame applied and accepted once
+- role: env
+  what: REKEY_SA / STOP_SA / START_SA / EXPIRE_SA answered OK
+- role: atk
+  what: 'the captured bytes replayed: PROC_SAVED/OK'
+nl: A routine lifecycle cycle resets the ARSN without changing the key, so old frames verify again.

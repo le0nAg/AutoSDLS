@@ -1,0 +1,18 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O01
+title: live SA re-initialised by CREATE_SA
+attacker: A_op
+goal: G-avail
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- SA-G5.e
+nl: CREATE_SA on a Keyed or Operational SA succeeds and re-initialises it. Known on CryptoLib (properties/README.md,
+  witness REKEY_SA · START_SA · CREATE_SA · STOP_SA/SA_INVALID_STATE). First step of ATK-C01.

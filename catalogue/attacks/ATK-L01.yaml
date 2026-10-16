@@ -1,0 +1,19 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L01
+title: forged data frame accepted
+attacker: A_link
+goal: G-int
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- DP-1
+nl: A captured frame with one MAC byte flipped is accepted by ProcessSecurity, or processed further than
+  the MAC check (any answer other than AUTH_FAILED on an Operational SA).

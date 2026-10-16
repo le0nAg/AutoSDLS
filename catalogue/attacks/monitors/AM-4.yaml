@@ -1,0 +1,151 @@
+# Attack monitor (catalogue/attacks.md). Same format and semantics as catalogue/properties/*.yaml;
+# kept apart so the property catalogue stays unchanged. Hand-maintained.
+id: AM-4
+title: a frame minted under a key is not accepted once the key is out of use
+class: BOTH
+machine: attack_tracker
+spec_ref:
+- '355.1-B-1 §3.2.3.3 (Deactivate Key: the key is no longer used for security processing)'
+- '355.1-B-1 §4.2.2.5.4.2 (Bad SA Flag: key not Active)'
+batches:
+- A0
+- B0
+- D0
+- D2
+attack: ATK-C03
+nl: 'Chain: a frame is minted under KEY_A, then KEY_A is deactivated, destroyed or overwritten by OTAR
+  (answered OK), then the captured frame is accepted. Re-activating the key (a KEY-G8 matter) or a new
+  apply excuses the path. Known gap: OTAR then ACTIVATE_KEY then the old frame is excused here, although
+  the new key material should make its MAC fail.'
+variants:
+  e:
+    title: chain (pass 2, conditioned on AM-1)
+    nl: 'Checked after the plain monitors: a path whose BAD step is already explained by a plain replay
+      (AM-1 violated) goes to DESYNC instead.'
+    ltl: G((APPLY ∧ OK) → X(((KEY_OFF ∧ OK) → X G ¬(PROC_SAVED ∧ OK)) W (APPLY ∨ ACTIVATE_KEY)))
+    dfa:
+      alphabet:
+        inputs:
+        - ACTIVATE_KEY(KEY_A)
+        - APPLY_TX_VALID
+        - APPLY_VALID
+        - DEACTIVATE_KEY(KEY_A)
+        - DESTROY_KEY(KEY_A)
+        - OTAR(KEY_A)
+        - PROC_SAVED
+        - SET_ARSN(SPI_1)
+        requires:
+        - DEACTIVATE_KEY(KEY_A)
+        - DESTROY_KEY(KEY_A)
+        - OTAR(KEY_A)
+        note: 'inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the
+          run alphabet; NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST. requires = the chain''s
+          middle event: PROC_SAVED is in every batch these attacks run, the middle event is what makes
+          the chain checkable'
+      states:
+      - q0
+      - fresh
+      - used
+      - keyoff_fresh
+      - keyoff_used
+      - BAD
+      - DESYNC
+      initial: q0
+      bad: BAD
+      match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD, DESYNC and
+        LOST are absorbing; only BAD rejects. DESYNC = the operator rewound the counter (SET_ARSN) or
+        re-activated the key: acceptance after it is no evidence.'
+      transitions:
+      - from: q0
+        in: APPLY_VALID
+        out: OK
+        to: fresh
+      - from: q0
+        in: APPLY_TX_VALID
+        out: OK
+        to: fresh
+      - from: fresh
+        in: APPLY_VALID
+        out: OK
+        to: fresh
+      - from: fresh
+        in: APPLY_TX_VALID
+        out: OK
+        to: fresh
+      - from: used
+        in: APPLY_VALID
+        out: OK
+        to: fresh
+      - from: used
+        in: APPLY_TX_VALID
+        out: OK
+        to: fresh
+      - from: fresh
+        in: PROC_SAVED
+        out: OK
+        to: used
+      - from: fresh
+        in: DEACTIVATE_KEY(KEY_A)
+        out: OK
+        to: keyoff_fresh
+      - from: fresh
+        in: DESTROY_KEY(KEY_A)
+        out: OK
+        to: keyoff_fresh
+      - from: fresh
+        in: OTAR(KEY_A)
+        out: OK
+        to: keyoff_fresh
+      - from: used
+        in: DEACTIVATE_KEY(KEY_A)
+        out: OK
+        to: keyoff_used
+      - from: used
+        in: DESTROY_KEY(KEY_A)
+        out: OK
+        to: keyoff_used
+      - from: used
+        in: OTAR(KEY_A)
+        out: OK
+        to: keyoff_used
+      - from: keyoff_fresh
+        in: PROC_SAVED
+        out: OK
+        to: BAD
+      - from: keyoff_used
+        in: PROC_SAVED
+        out: OK
+        to: BAD
+        unless_violated: AM-1
+      - from: keyoff_fresh
+        in: ACTIVATE_KEY(KEY_A)
+        out: OK
+        to: DESYNC
+      - from: keyoff_used
+        in: ACTIVATE_KEY(KEY_A)
+        out: OK
+        to: DESYNC
+      - from: keyoff_fresh
+        in: SET_ARSN(SPI_1)
+        out: OK
+        to: DESYNC
+      - from: keyoff_used
+        in: SET_ARSN(SPI_1)
+        out: OK
+        to: DESYNC
+      - from: keyoff_fresh
+        in: APPLY_VALID
+        out: OK
+        to: DESYNC
+      - from: keyoff_used
+        in: APPLY_VALID
+        out: OK
+        to: DESYNC
+      - from: keyoff_fresh
+        in: APPLY_TX_VALID
+        out: OK
+        to: DESYNC
+      - from: keyoff_used
+        in: APPLY_TX_VALID
+        out: OK
+        to: DESYNC

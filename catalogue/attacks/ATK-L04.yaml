@@ -1,0 +1,21 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L04
+title: frame processed without an Operational SA or an Active key
+attacker: A_link
+goal: G-key
+kind: single
+source:
+- spec
+- CVE-2025-46673
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+- D1
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- DP-4
+nl: A frame addressed to an SA that is not Operational, or whose key is not Active, is accepted (SA selection
+  without state validation, the CVE-2025-46673 class).

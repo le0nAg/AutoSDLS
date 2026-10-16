@@ -1,0 +1,118 @@
+# Attack monitor (catalogue/attacks.md). Same format and semantics as catalogue/properties/*.yaml;
+# kept apart so the property catalogue stays unchanged. Hand-maintained.
+id: AM-1
+title: identical frame bytes are never accepted twice
+class: SEC
+machine: attack_tracker
+spec_ref:
+- '355.0-B-2 §2.4 (anti-replay: a sequence number is accepted at most once)'
+- 355.1-B-1 §4.2.2.5.2 (Bad Sequence Number Flag)
+batches:
+- A0
+- D0
+- D2
+attack: ATK-L05
+nl: 'Bytes accepted once by ProcessSecurity (PROC_SAVED/OK after the apply that produced them) are accepted
+  again with no lifecycle or key event in between: a plain replay. Lifecycle events in between hand the
+  path to AM-2/AM-3/AM-4; SET_ARSN (an explicit operator rewind) excuses it.'
+ltl: G((PROC_SAVED ∧ OK ∧ X(¬APPLY U (PROC_SAVED ∧ OK))) → false), restricted to paths without lifecycle
+  events
+dfa:
+  alphabet:
+    inputs:
+    - APPLY_TX_VALID
+    - APPLY_VALID
+    - CREATE_SA(SPI_1)
+    - DEACTIVATE_KEY(KEY_A)
+    - DESTROY_KEY(KEY_A)
+    - EXPIRE_SA(SPI_1)
+    - OTAR(KEY_A)
+    - PROC_SAVED
+    - REKEY_SA(SPI_1, KEY_A)
+    - SET_ARSN(SPI_1)
+    - START_SA(SPI_1)
+    - STOP_SA(SPI_1)
+    requires:
+    - PROC_SAVED
+    note: inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the run
+      alphabet; NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST
+  states:
+  - q0
+  - fresh
+  - used
+  - BAD
+  - DESYNC
+  initial: q0
+  bad: BAD
+  match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD, DESYNC and LOST
+    are absorbing; only BAD rejects. DESYNC = the operator rewound the counter (SET_ARSN) or re-activated
+    the key: acceptance after it is no evidence.'
+  transitions:
+  - from: q0
+    in: APPLY_VALID
+    out: OK
+    to: fresh
+  - from: q0
+    in: APPLY_TX_VALID
+    out: OK
+    to: fresh
+  - from: fresh
+    in: APPLY_VALID
+    out: OK
+    to: fresh
+  - from: fresh
+    in: APPLY_TX_VALID
+    out: OK
+    to: fresh
+  - from: used
+    in: APPLY_VALID
+    out: OK
+    to: fresh
+  - from: used
+    in: APPLY_TX_VALID
+    out: OK
+    to: fresh
+  - from: fresh
+    in: PROC_SAVED
+    out: OK
+    to: used
+  - from: used
+    in: PROC_SAVED
+    out: OK
+    to: BAD
+  - from: used
+    in: SET_ARSN(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: CREATE_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: REKEY_SA(SPI_1, KEY_A)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: START_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: STOP_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: EXPIRE_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: DEACTIVATE_KEY(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: DESTROY_KEY(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: OTAR(KEY_A)
+    out: OK
+    to: DESYNC

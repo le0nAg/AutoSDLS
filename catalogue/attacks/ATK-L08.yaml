@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L08
+title: unauthenticated EP command accepted on the clear channel
+attacker: A_link
+goal: G-int
+kind: single
+source:
+- spec
+- CVE-2024-44911
+status: needs_symbol
+carrier: auth
+batches:
+- A0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+spec_ref:
+- 355.1-B-1 §4.3.1.1
+nl: 'SEC7: an EP command PDU on an unprotected channel is executed. Needs a *_CLEAR symbol on SPI 0 alongside
+  the authenticated carrier (properties.md, reviewer notes).'

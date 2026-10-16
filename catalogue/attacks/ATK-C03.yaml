@@ -1,0 +1,27 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-C03
+title: captured frame accepted after its key left use
+attacker: A_link
+goal: G-key
+kind: chain
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- B0
+- D0
+- D2
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors:
+- AM-4.e
+steps:
+- role: env
+  what: frame applied under KEY_A
+- role: env
+  what: DEACTIVATE_KEY / DESTROY_KEY / OTAR of KEY_A answered OK
+- role: atk
+  what: 'the captured frame delivered: PROC_SAVED/OK'
+nl: A frame minted under a key that has since been deactivated, destroyed or replaced is still accepted.
