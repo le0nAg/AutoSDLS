@@ -41,6 +41,7 @@ import picocli.CommandLine.Parameters;
         AutoSdls.AdapterCheck.class,
         AutoSdls.ResetCheck.class,
         AutoSdls.Compare.class,
+        AutoSdls.Lts.class,
         AutoSdls.Ltsmin.class,
         AutoSdls.Stress.class,
         AutoSdls.Check.class, 
@@ -78,7 +79,7 @@ public final class AutoSdls implements Callable<Integer> {
         @Option(names = "--learner", description = "ttt|lsharp|adt|kv|lstar; overrides the config")
         String learner;
 
-        @Option(names = "--eq", description = "wmethod|wpmethod|random-wp|random-walk; overrides the config")
+        @Option(names = "--eq", description = "wmethod|wpmethod|random-wp+wpmethod|random-wp|random-walk; overrides the config")
         String eqOracle;
 
         @Option(names = "--max-states", description = "state bound for the W/Wp-method; overrides the config")
@@ -219,6 +220,31 @@ public final class AutoSdls implements Callable<Integer> {
                     ? "adapter '" + d.name() + "' reset/observation consistent over " + histories.size() + " histories"
                     : "adapter '" + d.name() + "' has reset/observation divergences");
             return ok ? 0 : 1;
+        }
+    }
+
+    @Command(name = "lts", description = "Write a learned Mealy DOT model as an LTS in Aldebaran .aut format "
+            + "(one input/output action per edge, states numbered breadth-first from the initial state). "
+            + "Learn runs write this file themselves; this is for existing models.")
+    static class Lts implements Callable<Integer> {
+        @Parameters(index = "0", description = "learned model (.dot)")
+        Path model;
+
+        @Option(names = "--out", description = "output file (default: <model>.aut next to the .dot)")
+        Path out;
+
+        @Override
+        public Integer call() throws IOException {
+            var m = autosdls.core.report.ModelIO.readMealy(model);
+            Path o = out != null ? out : model.resolveSibling(replaceExtension(model.getFileName().toString(), ".aut"));
+            autosdls.core.report.AutWriter.write(m, m.getInputAlphabet(), o);
+            System.out.println("LTS written to " + o + " (" + m.size() + " states)");
+            return 0;
+        }
+
+        private static String replaceExtension(String name, String ext) {
+            int dot = name.lastIndexOf('.');
+            return (dot < 0 ? name : name.substring(0, dot)) + ext;
         }
     }
 

@@ -39,6 +39,7 @@ public final class RunOutput {
         try (Writer w = Files.newBufferedWriter(outDir.resolve(name + ".dot"))) {
             GraphDOT.write(model, alphabet, w);
         }
+        writeAut(model, alphabet, outDir.resolve(name + ".aut"));
         ObjectMapper om = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
         om.writeValue(outDir.resolve(name + "_info.json").toFile(), stats);
         if (log != null) {
@@ -53,10 +54,16 @@ public final class RunOutput {
             om.writeValue(outDir.resolve(name + "_findings.json").toFile(), findings);
         }
         System.out.println("Learned model written to " + outDir.resolve(name + ".dot"));
+        System.out.println("LTS (Aldebaran .aut) written to " + outDir.resolve(name + ".aut"));
         System.out.println("Learning statistics written to " + outDir.resolve(name + "_info.json"));
         if (findings != null) {
             System.out.println("Property findings written to " + outDir.resolve(name + "_findings.json")
                     + " (" + findings.size() + ")");
         }
+    }
+
+    private static <S, T> void writeAut(MealyMachine<S, String, T, String> model,
+                                        Alphabet<String> alphabet, Path out) throws IOException {
+        AutWriter.write(model, alphabet, out);
     }
 }

@@ -130,7 +130,7 @@ public final class ReportGenerator {
         String holdsQualifier = "holds on recorded model only (completion UNKNOWN)";
         if (completed && !Boolean.FALSE.equals(info.get("evidence_consistent"))) {
             md.append("Equivalence oracle `").append(config.get("eq_oracle")).append("` completed without a counterexample. ");
-            if ("wmethod".equals(config.get("eq_oracle")) || "wpmethod".equals(config.get("eq_oracle"))) {
+            if (autosdls.core.learn.EqOracleFactory.isBounded(String.valueOf(config.get("eq_oracle")))) {
                 md.append("The state bound is ").append(config.get("max_states"))
                   .append("; any bounded equivalence conclusion assumes a deterministic, resettable implementation, ")
                   .append("a sufficient abstract alphabet, and that implementation state bound. ");

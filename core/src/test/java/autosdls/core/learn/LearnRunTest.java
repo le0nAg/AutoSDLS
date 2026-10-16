@@ -57,6 +57,21 @@ class LearnRunTest {
     }
 
     @Test
+    void randomWpThenWpCertifiesTheReferenceLifecycle() throws Exception {
+        RunConfig c = RunConfig.defaults();
+        c.alphabet = Repo.root().resolve("catalogue/alphabet.yaml");
+        c.batches = List.of("core");
+        c.eqOracle = "random-wp+wpmethod";
+        c.bound = 200;
+        c.maxStates = 5;
+        c.properties = Repo.root().resolve("catalogue/properties");
+        LearnRun.Result r = LearnRun.run(Repo.root().resolve("adapters/template"), c, tmp, "m");
+        assertEquals(3, r.model().size());
+        String report = Files.readString(tmp.resolve("m_report.md"));
+        assertTrue(report.contains("no counterexample up to 5 states") || report.contains("The state bound is 5"), report);
+    }
+
+    @Test
     void runsAreDeterministic() throws Exception {
         RunConfig c = RunConfig.defaults();
         c.alphabet = Repo.root().resolve("catalogue/alphabet.yaml");
