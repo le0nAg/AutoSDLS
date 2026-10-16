@@ -398,6 +398,20 @@ int sul_key_state(uint16_t key_id)
     return k == NULL ? -1 : (int)k->key_state;
 }
 
+int sul_sa_enc_key_id(uint16_t spi)
+{
+    if (!g_initialized || sa_if == NULL)
+    {
+        return -1;
+    }
+    /* Same readout-not-verdict stance as sul_sa_state: the ekid of the SA's encryption key
+     * (0 = the unkeyed seed, i.e. no key named). Scopes the DP guards on the key the SA
+     * actually names, not on KEY_A the store entry. */
+    SecurityAssociation_t *sa_ptr = NULL;
+    (void)sa_if->sa_get_from_spi(spi, &sa_ptr);
+    return sa_ptr == NULL ? -1 : (int)sa_ptr->ekid;
+}
+
 void sul_clear_mc(void)
 {
     memset(&report, 0, sizeof report);

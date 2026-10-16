@@ -1170,13 +1170,15 @@ int main(void)
              * fill (log_count into mc_log.blk[50], rs the library's broken Remaining Space) and
              * pkt_length, the ingest-buffer frame length key management bounds the key list by —
              * RESET-stable only under AUTOSDLS_RESET_TOTAL=1, which is exactly what it exposes. */
+            int sa_key_id = sul_sa_enc_key_id(TARGET_SPI);
             snprintf(out, sizeof out, "FSR alarm=%d bad_sn=%d bad_mac=%d bad_sa=%d spi=%u sn=%u sa_state=%d key_a=%d"
                      " sa_abm=%d sa_arsnw=%u sa_arsn=%s applied=%d saved=%d tx_sn=%u rx_sn=%u"
-                     " log_count=%d rs=%d pkt_length=%u",
+                     " log_count=%d rs=%d pkt_length=%u sa_key_id=%d sa_key=%d",
                      alarm, bad_sn, bad_mac, bad_sa, lspi, sn, sul_sa_state(TARGET_SPI), sul_key_state(KEY_A_ID),
                      sul_sa_abm_len(TARGET_SPI), sul_sa_arsnw(TARGET_SPI), sul_sa_arsn(TARGET_SPI) == 0 ? "0" : "+",
                      g_applied_len > 0, g_saved_len > 0, g_tx_sn, sul_sa_arsn(TARGET_SPI),
-                     sul_log_count(), sul_log_rs(), sul_sdls_pkt_length());
+                     sul_log_count(), sul_log_rs(), sul_sdls_pkt_length(),
+                     sa_key_id, sa_key_id < 0 ? -1 : sul_key_state((uint16_t)sa_key_id));
             respond(out);
         }
         else if (strcmp(cmd, "QUIT") == 0)

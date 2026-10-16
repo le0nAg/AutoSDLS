@@ -503,6 +503,46 @@ dfa:
     in: ACTIVATE_KEY(KEY_A)
     out: OK
     to: 'Null'
+  - from: 'Null'
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: 'Null'
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: 'Null'
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: 'Null'
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: 'Null'
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
+  - from: Null^
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Null^
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Null^
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Null^
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Null^
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
   - from: Unkeyed
     in: DEACTIVATE_KEY(KEY_A)
     out: OK
@@ -519,6 +559,46 @@ dfa:
     in: ACTIVATE_KEY(KEY_A)
     out: OK
     to: Unkeyed
+  - from: Unkeyed
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed^
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed^
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed^
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed^
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Unkeyed^
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
   - from: Keyed
     in: DEACTIVATE_KEY(KEY_A)
     out: OK
@@ -535,6 +615,46 @@ dfa:
     in: ACTIVATE_KEY(KEY_A)
     out: OK
     to: Keyed
+  - from: Keyed
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Keyed
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Keyed
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Keyed
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Keyed
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
+  - from: Keyed^
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Keyed^
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Keyed^
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Keyed^
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Keyed^
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
   - from: Operational
     in: DEACTIVATE_KEY(KEY_A)
     out: OK
@@ -551,6 +671,46 @@ dfa:
     in: ACTIVATE_KEY(KEY_A)
     out: OK
     to: Operational
+  - from: Operational
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Operational
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Operational
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Operational
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Operational
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
+  - from: Operational^
+    in: REKEY_SA(SPI_1, KEY_B)
+    out: OK
+    to: DESYNC
+  - from: Operational^
+    in: REKEY_SA(SPI_1, KEY_UNKNOWN)
+    out: OK
+    to: DESYNC
+  - from: Operational^
+    in: REKEY_SA(SPI_1, KEY_MASTER_MAX)
+    out: OK
+    to: DESYNC
+  - from: Operational^
+    in: REKEY_SA(SPI_1, KEY_RING_MAX)
+    out: OK
+    to: DESYNC
+  - from: Operational^
+    in: REKEY_SA(SPI_1, KEY_RING_OOB)
+    out: OK
+    to: DESYNC
   - from: Null^
     in: CREATE_SA(SPI_1)
     out: OK
@@ -558,7 +718,8 @@ dfa:
   - from: Unkeyed^
     in: REKEY_SA(SPI_1, KEY_A)
     out: OK
-    to: Keyed^
+    to: Keyed
+    unless_violated: XM-2
   - from: Unkeyed^
     in: DELETE_SA(SPI_1)
     out: OK
@@ -607,6 +768,7 @@ dfa:
     in: REKEY_SA(SPI_1, KEY_A)
     out: OK
     to: DESYNC
+    unless_violated: XM-2
   - from: Null^
     in: EXPIRE_SA(SPI_1)
     out: OK
@@ -775,6 +937,7 @@ dfa:
     in: REKEY_SA(SPI_1, KEY_A)
     out: OK
     to: DESYNC
+    unless_violated: XM-2
   - from: Keyed^
     in: CREATE_SA(SPI_1)
     out: OK
@@ -859,6 +1022,7 @@ dfa:
     in: REKEY_SA(SPI_1, KEY_A)
     out: OK
     to: DESYNC
+    unless_violated: XM-2
   - from: Operational^
     in: EXPIRE_SA(SPI_1)
     out: OK
@@ -942,7 +1106,9 @@ dfa:
   key_scope: 'states with ^ = KEY_A not Active (after DEACTIVATE_KEY(KEY_A)/DESTROY_KEY(KEY_A)/OTAR(KEY_A)
     answered OK, until ACTIVATE_KEY(KEY_A) answers OK): the lifecycle is still tracked there but PROC_BAD_MAC,
     PROC_FUTURE_SN, PROC_REPLAYED_SN, PROC_SN_OUT_OF_WINDOW, PROC_VALID, REKEY_SA(SPI_1, KEY_A)/!OK is
-    not a witness (g_rekey_sa_key_active).'
+    not a witness (g_rekey_sa_key_active). A successful rename (REKEY_SA(SPI_1, KEY_B)/REKEY_SA(SPI_1,
+    KEY_UNKNOWN)/REKEY_SA(SPI_1, KEY_MASTER_MAX)/REKEY_SA(SPI_1, KEY_RING_MAX)/REKEY_SA(SPI_1, KEY_RING_OOB))
+    is a forbidden success here: DESYNC.'
 ltsmin:
   note: 'readout rendering for the LTSmin cross-check (autosdls ltsmin): state predicates are the adapter''s
     OBSERVE labels of the learned states, not a tracker; see notes/tracker-dfas.md §7'

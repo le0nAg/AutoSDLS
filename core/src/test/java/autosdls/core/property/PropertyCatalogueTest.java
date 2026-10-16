@@ -39,7 +39,8 @@ class PropertyCatalogueTest {
         assertEquals(List.of("CREATE_SA(SPI_1)"), r.requires());
         assertEquals("Unkeyed", r.initial());
         assertEquals("BAD", r.bad());
-        // the four lifecycle states, their "KEY_A not Active" copies (^, gen-properties.py key_scope), the sinks
+        // the four lifecycle states, their "KEY_A not Active" (^) copies (gen-properties.py
+        // key_scope), the sinks
         assertEquals(List.of("Null", "Unkeyed", "Keyed", "Operational", "Null^", "Unkeyed^", "Keyed^", "Operational^",
                 "BAD", "DESYNC"), r.states());
         assertNull(r.transitions().get(0).unlessViolated());

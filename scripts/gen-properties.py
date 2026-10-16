@@ -157,16 +157,31 @@ def dfa(M, extra, states_extra=(), initial=None, alphabet_extra=(), own=(), requ
 # no witness. XM-2 (REKEY only while Active) is the property that judges those paths.
 KEY_OFF   = ['DEACTIVATE_KEY(KEY_A)', 'DESTROY_KEY(KEY_A)', 'OTAR(KEY_A)']
 KEY_ON    = ['ACTIVATE_KEY(KEY_A)']
-# Inputs whose required answer presumes KEY_A Active: REKEY (g_rekey_sa_key_active) and the
-# data-plane frames on SPI_1 (ProcessSecurity checks the key before the MAC and the counter, so
-# a frame rejected as KEY_INVALID_STATE while the key is not Active is the SUT being correct).
-# Their "!expected -> BAD" rules are not copied into the ^ states; their "OK -> BAD" rules are.
+# A successful rekey onto any other key id moves the SA's key NAME off KEY_A. In these batches
+# only KEY_A can be an Active session key (XM-1), so each of these OKs is an XM-1 violation on a
+# conformant SUT; the SA trackers go to DESYNC on it so the DP exact rules stop claiming the A0
+# world afterwards (the dp-full-D lesson: 'Operational' with a renamed key is reachable, and the
+# SUT is right to refuse the frame). XM-1 judges the rename itself.
+KEY_RENAME = ['REKEY_SA(SPI_1, ' + x + ')' for x in
+              ('KEY_B', 'KEY_UNKNOWN', 'KEY_MASTER_MAX', 'KEY_RING_MAX', 'KEY_RING_OOB')]
+# Inputs whose required answer presumes the SA names an Active session key: REKEY
+# (g_rekey_sa_key_active) and the data-plane frames on SPI_1 (ProcessSecurity checks the key
+# before the MAC and the counter, so a frame rejected as KEY_INVALID_STATE while the named key
+# is not Active is the SUT being correct). Their "!expected -> BAD" rules are not copied into
+# the tainted states; their "OK -> BAD" rules are.
 KEY_GATED = {'REKEY_SA(SPI_1, KEY_A)', 'PROC_VALID', 'PROC_BAD_MAC', 'PROC_REPLAYED_SN',
              'PROC_SN_OUT_OF_WINDOW', 'PROC_FUTURE_SN'}
 ABSORBING = {'BAD', 'DESYNC', 'LOST'}
 
 def key_scope(d):
-    """Add the key-not-Active copy of every live state to a SA-tracker DFA (in place)."""
+    """Add the key-not-Active copy of every live state to a SA-tracker DFA (in place).
+
+    ^ = KEY_A not Active while still named (KEY_OFF answered OK, until KEY_ON answers OK, or a
+    successful REKEY onto KEY_A — sound only while XM-2 holds, hence unless_violated). A
+    successful rename (KEY_RENAME) is a success this state model does not admit: the SUT's SA
+    now names a key outside the table, so the tracker's lifecycle state itself is stale —
+    absorbing DESYNC, as for any forbidden success. XM-1 (stateless) judges that success; the
+    DP readout guards (`sa_key`) judge the renamed world with the store's truth."""
     live = [q for q in d['states'] if q not in ABSORBING]
     if live == ['q0']:
         return d   # stateless: nothing to scope
@@ -179,18 +194,24 @@ def key_scope(d):
             continue  # REKEY/!OK is not a witness while the key is not Active
         t2 = dict(t)
         t2['from'], t2['to'] = off(t['from']), off(t['to'])
+        if t['in'] == SA['sym']['REKEY'] and t['out'] == 'OK':
+            t2['to'] = t['to']                # a rekey onto KEY_A re-enters the provable world
+            t2['unless_violated'] = 'XM-2'    # ... if XM-2 held for that OK
         copies.append(t2)
     switches = []
     for q in live:
         switches += [T(q, sym, 'OK', q + '^') for sym in KEY_OFF]
         switches += [T(q + '^', sym, 'OK', q) for sym in KEY_ON]
+        switches += [T(q, sym, 'OK', 'DESYNC') for sym in KEY_RENAME]
+        switches += [T(q + '^', sym, 'OK', 'DESYNC') for sym in KEY_RENAME]
     d['transitions'] = d['transitions'] + switches + copies  # switches use their own inputs: order is irrelevant
     d['states'] = [q for q in d['states'] if q not in ABSORBING] + [q + '^' for q in live] + \
                   [q for q in d['states'] if q in ABSORBING]
-    d['alphabet']['inputs'] = sorted(set(d['alphabet']['inputs']) | set(KEY_OFF) | set(KEY_ON))
+    d['alphabet']['inputs'] = sorted(set(d['alphabet']['inputs']) | set(KEY_OFF) | set(KEY_ON) | set(KEY_RENAME))
     d['key_scope'] = ('states with ^ = KEY_A not Active (after ' + '/'.join(KEY_OFF) + ' answered OK, until '
                       + '/'.join(KEY_ON) + ' answers OK): the lifecycle is still tracked there but '
-                      + ', '.join(sorted(KEY_GATED)) + '/!OK is not a witness (g_rekey_sa_key_active).')
+                      + ', '.join(sorted(KEY_GATED)) + '/!OK is not a witness (g_rekey_sa_key_active). '
+                      'A successful rename (' + '/'.join(KEY_RENAME) + ') is a forbidden success here: DESYNC.')
     return d
 
 def dump(p):
@@ -408,17 +429,21 @@ def const(id_, title, cls, refs, batches, nl, rules, ltl, supersedes=None, input
 props.append({
     'id': 'DP-0', 'title': 'ProcessSecurity accepts a valid frame on an Operational SA', 'class': 'COMP',
     'machine': 'sa_lifecycle', 'spec_ref': ['355.0-B-2 §3.3.3'], 'batches': ['A0', 'D0'],
-    'nl': ("With SPI_1 Operational (and KEY_A Active, the A0 configuration), a freshly minted valid "
-           "frame (APPLY_VALID then PROC_VALID) is accepted. Happy path of the data plane."),
+    'nl': ("With SPI_1 Operational and its named key Active (the A0 configuration names KEY_A), a "
+           "freshly minted valid frame (APPLY_VALID then PROC_VALID) is accepted. Happy path of the "
+           "data plane. The key premise is the SA's key, not KEY_A the store entry: the readout "
+           "guard is `sa_key` (the state of the key the SA names), and the tracker goes to DESYNC "
+           "when a rekey moves the name off KEY_A."),
     'ltl': 'G(@Operational → (PROC_VALID → OK))', 'ltl_macros': ltl_macros(SA),
     'dfa': dfa(SA, [T('Operational', 'PROC_VALID', '!OK', 'BAD')], alphabet_extra=['PROC_VALID']),
-    'ltsmin': ltsmin([C({'sa_lifecycle': 'Operational', 'key_lifecycle': 'Active'}, 'PROC_VALID', {'output': 'OK'})]),
+    'ltsmin': ltsmin([C({'sa_lifecycle': 'Operational', 'sa_key': 'Active'}, 'PROC_VALID', {'output': 'OK'})]),
 })
 def dp_frame(id_, title, refs, batches, nl, rules, ltl, supersedes):
-    """A ProcessSecurity verdict property: in Operational (KEY_A Active) each listed frame must be
-    answered with exactly `code`; in every state it must never be accepted. Outside Operational the
-    standard rejects the frame before looking at it (Bad SA), so the exact code is only required
-    where the MAC / counter are actually examined."""
+    """A ProcessSecurity verdict property: in Operational with the SA's named key Active each
+    listed frame must be answered with exactly `code`; in every state it must never be accepted.
+    Outside Operational the standard rejects the frame before looking at it (Bad SA), so the exact
+    code is only required where the MAC / counter are actually examined. The key premise is the
+    SA's named key (`sa_key` readout; DESYNC on a rename), not KEY_A the store entry."""
     exact = [T('Operational', sym, '!' + code, 'BAD') for sym, code in rules]
     never = [T(s, sym, 'OK', 'BAD') for sym, _ in rules for s in SA['states']]
     syms = [sym for sym, _ in rules]
@@ -426,7 +451,7 @@ def dp_frame(id_, title, refs, batches, nl, rules, ltl, supersedes):
         'id': id_, 'title': title, 'class': 'BOTH', 'machine': 'sa_lifecycle', 'spec_ref': refs,
         'batches': batches, 'nl': nl, 'ltl': ltl, 'ltl_macros': ltl_macros(SA),
         'dfa': dfa(SA, exact + never, alphabet_extra=syms),
-        'ltsmin': ltsmin([C({'sa_lifecycle': 'Operational', 'key_lifecycle': 'Active'}, sym, {'output': code})
+        'ltsmin': ltsmin([C({'sa_lifecycle': 'Operational', 'sa_key': 'Active'}, sym, {'output': code})
                           for sym, code in rules] + [must_output(sym, 'OK') for sym in syms]),
         'supersedes': supersedes,
     }

@@ -86,14 +86,19 @@ fatal: [-63]                           # SDLS_EP_NOT_BUILT: image built without 
 observe: fsr
 
 # State RESET leaves the tracked machines in: the EP-testing SA (SPI 14 -> SPI_1) is pre-loaded
-# Unkeyed with KEY_A Active (notes/tracker-dfas.md §2.3). The property trackers start here.
+# Unkeyed with KEY_A Active (notes/tracker-dfas.md §2.3); an Unkeyed SA names no key. The
+# property trackers start here.
 initial:
   sa_lifecycle: Unkeyed
   key_lifecycle: Active
+  sa_key: 'None'
 
 # OBSERVE fields that name the tracked machines' states (labelling oracle for `autosdls ltsmin`):
 # sa_state = CryptoLib sa_state (SA_NONE 0 / SA_UNKEYED 1 / SA_KEYED 2 / SA_OPERATIONAL 3, -1 = no
-# such SPI), key_a = key 128's key_state (KEY_PREACTIVE 0 / ACTIVE 1 / DEACTIVATED 2 / DESTROYED 3).
+# such SPI), key_a = key 128's key_state (KEY_PREACTIVE 0 / ACTIVE 1 / DEACTIVATED 2 / DESTROYED 3),
+# sa_key = the key_state of the key the SA names (sa_key_id = its ekid; -1 = no key named or the
+# id is unbound — the unkeyed seed has ekid 0). Added 2026-10-16: the DP guards scope on this
+# machine, not key_lifecycle, so they judge the key the SA actually names.
 readout:
   sa_lifecycle:
     field: sa_state
@@ -101,6 +106,9 @@ readout:
   key_lifecycle:
     field: key_a
     values: {0: PreActivation, 1: Active, 2: Deactivated, 3: Destroyed}
+  sa_key:
+    field: sa_key
+    values: {0: PreActivation, 1: Active, 2: Deactivated, 3: Destroyed, -1: 'None'}
 
 # The state observation of sound black-box checking (equivalence.sound_bbc): the OBSERVE fields
 # whose equality the harness claims to mean "same implementation state" for the behaviour of the
@@ -116,7 +124,9 @@ readout:
 # post-init 2) and rs (the log's Remaining Space, post-init 48), and pkt_length (the ingest
 # buffer's frame length key management bounds the key list by — RESET-stable only under
 # AUTOSDLS_RESET_TOTAL=1): they feed the sanity invariants below, never the state closure.
-state_readout: [sa_state, key_a, sa_abm, sa_arsnw, sa_arsn, applied]
+# sa_key_id/sa_key (2026-10-16) are closure members like sa_state/key_a: which key the SA names
+# and its state — the distinction the B2 key-id boundary batch turns on.
+state_readout: [sa_state, key_a, sa_abm, sa_arsnw, sa_arsn, applied, sa_key_id, sa_key]
 
 # Adapter-declared sanity invariants over OBSERVE fields (typed templates; evaluated per query
 # by the runtime monitor, schedule: per_query — one extra observation per step while these

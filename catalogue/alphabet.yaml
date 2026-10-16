@@ -166,6 +166,13 @@ outputs:
   - MALFORMED
   - ALARM_SET
   - EP_NOT_BUILT
+  # Bounded-store exhaustion and log failures (2026-10-15): kept distinct from ERROR so fill and
+  # defence-relevant statuses stay observable — collapsing them into ERROR hides the very
+  # accumulation behavior (store fill, log capacity) the repetition/stress oracles look for.
+  - SA_BUFFER_FULL
+  - KEY_BUFFER_FULL
+  - LOG_ERASE_FAILED
+  - ARSNW_TOO_LONG
   - ERROR
 
 # Specified state names (CCSDS 355.1-B-1 fig 2-2) — used to label learned states from OBSERVE

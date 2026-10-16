@@ -33,6 +33,8 @@ unsigned    sul_sdls_pkt_length(void);
 int         sul_sa_state(uint16_t spi);
 /* Key state of one key id (PREACTIVE 0 / ACTIVE 1 / DEACTIVATED 2 / DESTROYED 3) or -1. */
 int         sul_key_state(uint16_t key_id);
+/* The SA's encryption key id (0 = the unkeyed seed: no key named) or -1 if the SPI is unknown. */
+int         sul_sa_enc_key_id(uint16_t spi);
 /* Restore the FSR and the M&C log to what they were right after the first Crypto_Init
  * (CryptoLib globals that Crypto_Init itself does not reset). */
 void        sul_clear_mc(void);
