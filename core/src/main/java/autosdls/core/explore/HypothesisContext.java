@@ -501,14 +501,4 @@ public final class HypothesisContext {
     public int coveredPairs() { return coveredPairs.cardinality(); }
 
     public long totalPairs() { return (long) hypothesis.size() * inputs.size() * inputs.size(); }
-
-    /** Hypothesis state reached by {@code word} from the initial state, or {@code null}. */
-    public Integer stateAfter(List<String> word) {
-        Integer cur = hypothesis.getInitialState();
-        for (String i : word) {
-            if (cur == null) return null;
-            cur = hypothesis.getSuccessor(cur, i);
-        }
-        return cur;
-    }
 }

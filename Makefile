@@ -1,6 +1,6 @@
 # AutoSDLS — build, adapter scaffolding and learning entry points.
 #
-#   make build                          build the core (core/target/autosdls.jar) and run the tests
+#   make build                          build the core (core/target/autosdls.jar); skips the tests (make test runs them)
 #   make add-adapter name=<x> [tracked=true]
 #                                       scaffold adapters/<x>/ from adapters/template/
 #   make adapter-check name=<x>         run the PROTOCOL.md conformance kit against adapters/<x>
@@ -39,6 +39,7 @@
 #                                       exit 0 = AGREES_WITHIN_SCOPE, 1 = DISAGREEMENT, 3 = INCONCLUSIVE
 #   make report run=<dir>               (re)generate <name>_report.md for a learned-automata run dir
 #   make properties                     regenerate catalogue/properties/ from scripts/gen-properties.py
+#   make attacks                        validate catalogue/attacks/ and rewrite its index (scripts/check-attacks.py)
 #   make explore-bench [seeds=5]        matched-budget comparison of the exploration variants on reference
 #                                       fixtures (notes/improvements.md 1.a); core/target/explore-bench/results.{md,json}
 #   make validate-bench [seeds=20]      validation strength/cost on frozen correct and wrong candidates of the reference
@@ -54,7 +55,7 @@ adapter  ?= adapters/$(name)
 
 seeds    ?= 5
 
-.PHONY: discover explore-bench validate-bench validate build test add-adapter adapter-check reset-check build-adapter learn check check-ref monitor ltsmin stress diff report properties clean
+.PHONY: attacks discover explore-bench validate-bench validate build test add-adapter adapter-check reset-check build-adapter learn check check-ref monitor ltsmin stress diff report properties clean
 
 build:
 	mvn -q -B package -DskipTests
@@ -144,6 +145,9 @@ report: $(JAR)
 
 properties:
 	python3 scripts/gen-properties.py catalogue/properties
+
+attacks:
+	python3 scripts/check-attacks.py --write-index
 
 clean:
 	mvn -q -B clean

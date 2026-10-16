@@ -76,6 +76,29 @@ For this reason refer to the working notes under `notes/`, my main site or promp
 
 # Code organization (quick)
 
+Data flow: `adapter → SUL → learner + equivalence oracles → model on disk → checks → report`.
+Every hop between components is a file (`.dot`, `.aut`, `_info.json`, `_trace.log`, `_findings.json`).
+
+| Path | Role |
+|---|---|
+| `adapter-api/` | Adapter contract (`PROTOCOL.md`), stdio line-protocol client, `AdapterSUL`/`ReadoutSUL`, conformance kit, reference C codec (`codec-c/`) |
+| `adapters/<name>/` | One SUT each: `adapter.yaml` (status map, readout, invariants), Dockerfile, harness. `template/` is the fake harness used by the tests |
+| `catalogue/` | Spec IR, alphabets and batches, reference FSM, property monitors (`properties/`), attack catalogue (`attacks/`, `attacker-capabilities.yaml`) |
+| `config/run.yaml` | Default run settings (learner, equivalence oracle, schedule) |
+| `core/.../learn` | `learn`: learner and equivalence-oracle factories, sound-BBC state oracle, readout lasso oracle, repetition oracle |
+| `core/.../explore` | Exploration portfolio run ahead of the equivalence oracle (cycles, transition pairs, bounded sequences, trace frontier, reference models) |
+| `core/.../property` | Tracker-DFA monitors: product emptiness (`check`), black-box checking during learning, runtime monitor (`schedule: per_query`), passive `monitor`, readout invariants, `check --reference` |
+| `core/.../ltsmin` | `ltsmin`: readout-labelled LTSmin cross-check of every monitor |
+| `core/.../stress` | `stress`: self-loop repetition oracle and `--k auto` cycle arithmetic |
+| `core/.../validate` | `validate`: independent validation of a frozen model (reset preflight + suites) |
+| `core/.../discover` | `discover`: persistent corpus, trace/model mutations, post-convergence discovery |
+| `core/.../report` | Model I/O, `.aut` export (`lts`), `diff`, `compare`, run report |
+| `scripts/` | `gen-properties.py` (generates `catalogue/properties/`), `check-properties.py` (Python reference checker), `check-attacks.py`, `wp-campaign.py` |
+
+CLI subcommands (`java -jar core/target/autosdls.jar <cmd> --help`): `learn`, `adapter-check`,
+`reset-check`, `check`, `ltsmin`, `monitor`, `stress`, `diff`, `compare`, `lts`, `report`,
+`validate`, `discover`. The Makefile wraps the common ones; its header comment lists them.
+
 
 # Using the framework
 

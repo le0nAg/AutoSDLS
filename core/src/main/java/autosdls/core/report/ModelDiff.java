@@ -7,7 +7,6 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -169,12 +168,5 @@ public record ModelDiff(String reference, String candidate, List<String> shared,
         }
         m.put("groups", gs);
         return m;
-    }
-
-    /** The symbols that ever diverge, in alphabet order. */
-    public Set<String> divergingInputs() {
-        Set<String> s = new LinkedHashSet<>();
-        for (String i : shared) if (byInput().containsKey(i)) s.add(i);
-        return s;
     }
 }
