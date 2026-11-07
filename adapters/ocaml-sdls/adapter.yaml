@@ -1,4 +1,4 @@
-# ocaml-sdls adapter — https://tangled.org/gazagnaire.org/ocaml-sdls (ISC), OCaml harness.
+# ocaml-sdls adapter: https://tangled.org/gazagnaire.org/ocaml-sdls (ISC), OCaml harness.
 # Build with `make build-adapter name=ocaml-sdls`: the library source comes from the build
 # context named in docker-build.args (your local checkout by default); the image is the harness.
 
@@ -9,18 +9,53 @@ command: ["docker", "run", "-i", "--rm", "autosdls-adapter-ocaml-sdls"]
 # ocaml-sdls reports variants, not integers; the codes below are assigned by the harness
 # (harness/sdls_harness.ml, code_of_*_error) and mapped here onto the shared output alphabet.
 outputs:
+  NO_FRAME: [-10000]             # harness: PROC_SAVED / PROC_CAPTURED with no saved / captured
+                                 # frame; the receiver was not called
   OK: [0]
-  SA_INVALID_STATE: [1]          # Sa.Invalid_state_transition (the §3.3.3 precondition)
-  KEY_INVALID_STATE: [2]         # Sa.Rekey_rebinds_a_spent_key
+  SA_INVALID_STATE: [1, 25]      # Sa.Invalid_state_transition (the §3.3.3 precondition);
+                                 # Sdls.SA_not_operational / No_operational_sa_for_gvcid
+  KEY_INVALID_STATE: [2, 21]     # Sa.Rekey_rebinds_a_spent_key; a key in the wrong state
+                                 # (Otar.Key_error / Key_not_pending / Master_key_not_active,
+                                 # a refused Key ID of Activation/Deactivation/Destruction, Sdls.Missing_key)
+  BAD_KEY: [20]                  # Otar.Key_not_found / Master_key_not_found, an unknown Key ID
+  AUTH_FAILED: [22]              # Otar.Auth_failure (OTAR tag), Sdls.Auth_failure (frame MAC)
+  ANTIREPLAY_FAIL: [23]          # Sdls.Anti_replay_failure
+  BAD_SPI: [24]                  # Sdls.Unknown_sa / Reserved_spi / Sa_not_associated
   SVC_TYPE_INVALID: [5]          # Sa.Arsn_requires_authentication
-  MALFORMED: [3, 4, 10, 11, 12, 13, 14, 15, 16, 17]
-                                 # Invalid_arsn_length, Invalid_arsnw, EP/dispatch decode errors
-default: ERROR
+  MALFORMED: [3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 26]
+                                 # Invalid_arsn_length, Invalid_arsnw, EP/dispatch decode errors,
+                                 # key-management PDU codec errors, Sdls.Invalid_frame_length
+default: ERROR                   # 99: any other library error (the STATUS token names it)
 fatal: []
 observe: fsr                     # sa_state readout (int_of_state: 0 Disabled/Null, 1 Unkeyed, 2 Keyed, 3 Operational)
 
+# D2 adds PROC_SAVED (identical bytes of the last apply, retained across processing) and the
+# sequence-number boundary probes (window edge / 0 / all ones / previous, at the SN width the SA
+# configures). D6 adds CAPTURE_FRAME / PROC_CAPTURED: an independent immutable capture, cleared by
+# RESET, retained when APPLY_VALID replaces the saved frame. OTAR_ALT(KEY_A) uploads 32 bytes of
+# 0xA6; ordinary OTAR uploads 0x5A. OBSERVE key_a_material classifies the stored material as 1
+# (OTAR), 2 (OTAR_ALT), or 0 (other); captured reports slot occupancy. NO_FRAME is a harness
+# outcome, not a rejection by ocaml-sdls. Like the CryptoLib adapter, the coarse state readout
+# does not cover D2/D6: saved bytes, exact counters and capture contents affect those answers.
+#
 # State RESET leaves the tracked machines in: SPI_1 is created Unkeyed on GVCID (3,4) so the
-# baseline matches CryptoLib (NOTES.md); KEY_A is Active. The property trackers start here.
+# baseline matches CryptoLib (NOTES.md); KEY_A (and KEY_B) are installed and Active in the OTAR
+# receiver. The property trackers start here.
 initial:
   sa_lifecycle: Unkeyed
   key_lifecycle: Active
+
+# OBSERVE fields that name the machines' states (labelling oracle of `autosdls ltsmin`, used by
+# scripts/name-states.py to name learned states). sa_state -1 = SPI_1 not in the database
+# (deleted). key_a / sa_key are numbered like CryptoLib's readout (harness observe()): Pending,
+# Active, Deprecated, Zeroized -> 0..3; -1 = no key (sa_key: SPI_1 bound to key 0).
+readout:
+  sa_lifecycle:
+    field: sa_state
+    values: {0: 'Null', 1: Unkeyed, 2: Keyed, 3: Operational, -1: 'Null'}   # 'Null' quoted: bare Null is YAML null
+  key_lifecycle:
+    field: key_a
+    values: {0: PreActivation, 1: Active, 2: Deactivated, 3: Destroyed, -1: 'None'}
+  sa_key:
+    field: sa_key
+    values: {0: PreActivation, 1: Active, 2: Deactivated, 3: Destroyed, -1: 'None'}
