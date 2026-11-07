@@ -36,6 +36,21 @@ public final class RepetitionEQOracle implements MealyEquivalenceOracle<String, 
         for (String continuation : ins) {
             RepetitionOracle.Result result = RepetitionOracle.run(hypothesis, ins, sul,
                     RepetitionOracle.Options.all(repetitions), List.of(continuation), System.err);
+            // A drifted access sequence is a word on which the hypothesis is wrong. Replayed twice
+            // through the uncached SUT, a stable answer is an ordinary counterexample; only an
+            // unstable one is the non-determinism the run must not paper over.
+            for (List<String> drift : result.driftWords()) {
+                Word<String> word = Word.fromList(drift);
+                DefaultQuery<String, Word<String>> first = new DefaultQuery<>(word);
+                DefaultQuery<String, Word<String>> second = new DefaultQuery<>(word);
+                fresh.processQueries(List.of(first, second));
+                if (!first.getOutput().equals(second.getOutput())
+                        || first.getOutput().equals(hypothesis.computeOutput(word))) {
+                    throw new IllegalStateException("repetition probe could not replay a model access sequence: " + word);
+                }
+                counterexamples++;
+                return first;
+            }
             if (result.statesSkippedDrift() > 0) {
                 throw new IllegalStateException("repetition probe could not replay a model access sequence");
             }

@@ -95,10 +95,13 @@ public final class RepetitionOracle {
      *                          the field crossed its bound before — or without — any output change)
      * @param steps             symbols sent to the SUT
      * @param resets            resets sent to the SUT
+     * @param driftWords        for each drifted state, its access sequence up to and including the
+     *                          first input the SUT answered differently from the model
      */
     public record Result(List<Divergence> divergences, int selfLoops, int tested, int skippedSink,
                          int statesSkippedDrift, List<LoopCounters> counters,
-                         List<InvariantTrip> invariantTrips, long steps, long resets) {
+                         List<InvariantTrip> invariantTrips, long steps, long resets,
+                         List<List<String>> driftWords) {
 
         public Map<String, Object> toJson() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -266,6 +269,7 @@ public final class RepetitionOracle {
         int tested = 0;
         int skippedSink = 0;
         int drift = 0;
+        List<List<String>> driftWords = new ArrayList<>();
         long steps = 0;
         long resets = 0;
 
@@ -294,13 +298,16 @@ public final class RepetitionOracle {
                 try {
                     // Replay the access sequence; the model must agree, else this state is not where we think.
                     S cur = model.getInitialState();
+                    int replayed = 0;
                     for (String i : seq) {
+                        replayed++;
                         String got = sul.step(i);
                         steps++;
                         String exp = model.getOutput(cur, i);
                         if (!got.equals(exp)) {
                             log.println("[stress] replay drift at " + seq + " (state " + index + "): model says " + exp
                                     + ", SUT answered " + got + " on " + i + "; skipping state " + index);
+                            driftWords.add(List.copyOf(seq.subList(0, replayed)));
                             drifted = true;
                             break;
                         }
@@ -340,11 +347,14 @@ public final class RepetitionOracle {
                         // fresh query: the probe counts repetitions from the inferred init value
                         resets += SulReset.reset(sul, log, "stress");
                         cur = model.getInitialState();
+                        int probePos = 0;
                         for (String i : seq) {
+                            probePos++;
                             String got = sul.step(i);
                             steps++;
                             if (!got.equals(model.getOutput(cur, i))) {
                                 log.println("[stress] replay drift on the probe query (state " + index + "); skipping");
+                                driftWords.add(List.copyOf(seq.subList(0, probePos)));
                                 drifted = true;
                                 break;
                             }
@@ -411,6 +421,6 @@ public final class RepetitionOracle {
             }
         }
         return new Result(List.copyOf(divergences), selfLoops, tested, skippedSink, drift,
-                List.copyOf(loopCounters), List.copyOf(trips), steps, resets);
+                List.copyOf(loopCounters), List.copyOf(trips), steps, resets, List.copyOf(driftWords));
     }
 }

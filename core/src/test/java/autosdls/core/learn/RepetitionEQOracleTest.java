@@ -66,6 +66,32 @@ class RepetitionEQOracleTest {
     }
 
     @Test
+    void driftOnADeterministicSutIsACounterexample() {
+        // SUT: q0 -a/OK-> q1, both states loop on b; the hypothesis gets the output of a wrong,
+        // so replaying q1's access sequence drifts. That is a wrong hypothesis, not instability.
+        var alphabet = Alphabets.fromList(List.of("a", "b"));
+        var sut = new CompactMealy<String, String>(alphabet);
+        int s0 = sut.addInitialState(), s1 = sut.addState();
+        sut.addTransition(s0, "a", s1, "OK");
+        sut.addTransition(s0, "b", s0, "OK");
+        sut.addTransition(s1, "a", s1, "OK");
+        sut.addTransition(s1, "b", s1, "DONE");
+        var hyp = new CompactMealy<String, String>(alphabet);
+        int h0 = hyp.addInitialState(), h1 = hyp.addState();
+        hyp.addTransition(h0, "a", h1, "WRONG");
+        hyp.addTransition(h0, "b", h0, "OK");
+        hyp.addTransition(h1, "a", h1, "OK");
+        hyp.addTransition(h1, "b", h1, "DONE");
+        var sim = new MealySimulatorSUL<>(sut);
+        var oracle = new RepetitionEQOracle(sim, new SULOracle<>(sim), 4);
+        var ce = oracle.findCounterExample(hyp, List.of("a", "b"));
+        assertNotNull(ce);
+        assertEquals(Word.fromSymbols("a"), ce.getInput());
+        assertEquals(Word.fromSymbols("OK"), ce.getOutput());
+        assertEquals(1, oracle.counterexamples());
+    }
+
+    @Test
     void configEnablesRefinementBeyondTheSmallStateBound() throws Exception {
         Path config = tmp.resolve("run.yaml");
         Files.writeString(config, "equivalence:\n  max_states: 1\n  repetitions: 8\n");

@@ -804,9 +804,14 @@ public final class AutoSdls implements Callable<Integer> {
                 if (!generateOnly) {
                     try (var process = d.open()) { caps = process.capabilities(); }
                     if (caps != null) {
+                        // same cut as learn (LearnRun): the source models were learned on the CAPS subset
                         var supported = caps;
                         var missing = alphabet.inputs().stream().filter(i -> !supported.contains(autosdls.adapter.Symbols.toWire(i))).toList();
-                        if (!missing.isEmpty()) throw new IllegalArgumentException("target CAPS do not cover selected inputs: " + missing);
+                        if (!missing.isEmpty()) {
+                            alphabet = alphabet.restrictToCapabilities(caps);
+                            if (alphabet.inputs().isEmpty()) throw new IllegalArgumentException("target CAPS cover none of the selected inputs");
+                            System.err.println("[discover] not in target CAPS, dropped: " + missing);
+                        }
                     }
                 }
                 var identity = autosdls.core.report.RunIdentity.of(d, caps, List.of(), c.alphabet);

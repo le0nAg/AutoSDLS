@@ -162,8 +162,12 @@ class ExplorationOracleTest {
         CompactMealy<String, String> hyp = mealy(ab, 2, t(0, "a", 1, "OK"));
         CompactMealy<String, String> actual = mealy(ab, 2, t(0, "a", 1, "X"));
 
-        var legacy = new RepetitionEQOracle(sul(actual), new SULOracle<>(sul(actual)), 2);
-        assertThrows(IllegalStateException.class, () -> legacy.findCounterExample(hyp, ab));
+        // the repetition oracle returns a stable access mismatch too (2026-10-20: it used to abort the run)
+        var repetition = new RepetitionEQOracle(sul(actual), new SULOracle<>(sul(actual)), 2);
+        DefaultQuery<String, Word<String>> rce = repetition.findCounterExample(hyp, ab);
+        assertNotNull(rce);
+        assertEquals(Word.fromSymbols("a"), rce.getInput());
+        assertEquals(Word.fromSymbols("X"), rce.getOutput());
 
         InMemoryEvidenceSink sink = new InMemoryEvidenceSink();
         RunConfig.Exploration x = settings(BoundedSequences.ID);
