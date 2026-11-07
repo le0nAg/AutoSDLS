@@ -93,7 +93,8 @@ public record StateLabels(Map<Integer, Map<String, String>> labels, List<String>
                 Map<String, String> observed = AdapterDescriptor.parseObserve(a.observe());
                 Map<String, String> lab = new LinkedHashMap<>();
                 for (Map.Entry<String, AdapterDescriptor.Readout> e : descriptor.readouts().entrySet()) {
-                    String name = e.getValue().stateOf(observed);
+                    // An empty readout means the SUT died on the access sequence (a crash sink): label it, don't abort.
+                    String name = observed.isEmpty() ? AdapterDescriptor.OUT_NO_RESPONSE : e.getValue().stateOf(observed);
                     if (name == null) {
                         throw new IllegalStateException("state " + states.indexOf(s) + " (" + seq + "): OBSERVE field '"
                                 + e.getValue().field() + "' = " + observed.get(e.getValue().field())
