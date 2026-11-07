@@ -63,6 +63,36 @@ class RuntimeMonitorTest {
         assertEquals(Finding.Evidence.REPRODUCED, monitor.detections().get("SA-G1.r").finding().evidence());
     }
 
+    @Test
+    void prerequisiteVerdictsInvalidatePendingAndPreviouslyConfirmedEffects() throws Exception {
+        for (boolean confirmEffectFirst : List.of(false, true)) {
+            SUL<String, String> alwaysOk = new SUL<>() {
+                @Override public void pre() {}
+                @Override public void post() {}
+                @Override public String step(String in) { return "OK"; }
+            };
+            RuntimeMonitor monitor = new RuntimeMonitor(alwaysOk, PropertyCatalogueTest.catalogue(),
+                    List.of("START_SA(SPI_1)", "STOP_SA(SPI_1)"), List.of("OK"),
+                    Map.of("sa_lifecycle", "Unkeyed"), new PrintStream(PrintStream.nullOutputStream()));
+            monitor.pre();
+            monitor.step("START_SA(SPI_1)");
+            monitor.step("STOP_SA(SPI_1)");
+            monitor.post();
+            assertTrue(monitor.detections().containsKey("SA-G1.e"));
+            if (confirmEffectFirst) {
+                monitor.confirmPending(new SULOracle<>(monitor), 1);
+                assertTrue(monitor.detections().get("SA-G1.e").confirmed());
+            }
+            monitor.pre();
+            monitor.step("STOP_SA(SPI_1)");
+            monitor.post();
+            monitor.confirmPending(new SULOracle<>(monitor), 1);
+            assertTrue(monitor.detections().get("SA-G2.r").confirmed());
+            assertNull(monitor.detections().get("SA-G1.e"));
+            assertTrue(monitor.findings().stream().noneMatch(f -> f.monitor().equals("SA-G1.e")));
+        }
+    }
+
     LearnRun.Result learn(CompactMealy<String, String> sut, RunConfig.Schedule schedule, String name) throws Exception {
         return LearnRun.learn(new MealySimulatorSUL<>(sut), null, DfaPropertyOracleTest.a0(), DfaPropertyOracleTest.INIT,
                 DfaPropertyOracleTest.cfg(schedule), tmp.resolve(name), name, Map.of());

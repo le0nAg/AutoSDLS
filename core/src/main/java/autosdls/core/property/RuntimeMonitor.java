@@ -3,6 +3,7 @@ package autosdls.core.property;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,12 +22,12 @@ import net.automatalib.word.Word;
 /**
  * The runtime monitor of {@code schedule: per_query}: a SUL wrapper that steps one
  * {@link MonitorDfa} per applicable catalogue monitor on every executed {@code (input, output)}
- * pair of every query — membership or equivalence — with the normative {@link MonitorDfa#step}
+ * pair of every query - membership or equivalence - with the normative {@link MonitorDfa#step}
  * semantics, reset to the initial states at each query ({@link #pre}). A monitor that reaches
  * {@code BAD} yields a <em>candidate</em> finding (the query so far is its witness); the
  * candidate is confirmed by the same replay path as a black-box-checking witness at the next safe
- * point, the head of the equivalence-oracle chain ({@link #confirmOracle}) — a query must not be
- * replayed from inside another query — and a confirmed monitor retires, as a disproved property
+ * point, the head of the equivalence-oracle chain ({@link #confirmOracle}) - a query must not be
+ * replayed from inside another query - and a confirmed monitor retires, as a disproved property
  * oracle does. Effect monitors ({@code .e}) are recompiled with the confirmed {@code .r} set at
  * that point too, so their {@code unless_violated} edges see the same verdicts as in
  * {@link DfaPropertyOracle}.
@@ -58,7 +59,7 @@ public final class RuntimeMonitor implements ReadoutSUL {
 
     /**
      * One adapter-declared invariant tripped at runtime: the readout that broke it, in query
-     * context. Not a catalogue {@link Finding} — adapter sanity claims stay out of the property
+     * context. Not a catalogue {@link Finding} - adapter sanity claims stay out of the property
      * verdicts; the readout snapshot is the evidence, and a deterministic readout re-detects it
      * on any rerun, so there is no replay/confirm cycle.
      */
@@ -103,7 +104,7 @@ public final class RuntimeMonitor implements ReadoutSUL {
 
     /**
      * With the adapter's sanity invariants ({@code adapter.yaml invariants:}): evaluated against
-     * the OBSERVE readout once per RESET and once per step — one extra observation per step, so
+     * the OBSERVE readout once per RESET and once per step - one extra observation per step, so
      * only when the adapter declares any. The observation happens through this wrapper's own
      * {@link #readout()}, i.e. on the live SUL the monitors already run on.
      */
@@ -129,8 +130,16 @@ public final class RuntimeMonitor implements ReadoutSUL {
     private void recompile() {
         Set<String> violated = confirmedViolated();
         for (PropertySpec spec : specs) {
-            if (retired.contains(spec.monitorName())) continue;
-            dfas.put(spec.monitorName(), MonitorDfa.compile(spec, initialStates.get(spec.machine()), violated, inputs, outputs));
+            MonitorDfa dfa = MonitorDfa.compile(spec, initialStates.get(spec.machine()), violated, inputs, outputs);
+            Detection d = detections.get(spec.monitorName());
+            if (spec.isEffectVariant() && d != null
+                    && !MonitorDfa.isBad(dfa.run(d.finding().inputs(), d.finding().outputs()))) {
+                detections.remove(spec.monitorName());
+                retired.remove(spec.monitorName());
+                pending.removeIf(p -> p.monitor().equals(spec.monitorName()));
+                log.println("[runtime] " + spec.monitorName() + ": witness invalidated by prerequisite verdicts");
+            }
+            if (!retired.contains(spec.monitorName())) dfas.put(spec.monitorName(), dfa);
         }
     }
 
@@ -255,10 +264,11 @@ public final class RuntimeMonitor implements ReadoutSUL {
         if (pending.isEmpty()) return;
         List<Detection> batch = new ArrayList<>(pending);
         pending.clear();
-        boolean changed = false;
+        batch.sort(Comparator.comparing(d -> d.monitor().endsWith(".e")));
         replaying = true;
         try {
             for (Detection d : batch) {
+                if (!detections.containsKey(d.monitor())) continue;
                 DefaultQuery<String, Word<String>> q = new DefaultQuery<>(Word.fromList(d.finding().inputs()));
                 replay.processQuery(q);
                 List<String> sut = q.getOutput().asList();
@@ -266,7 +276,7 @@ public final class RuntimeMonitor implements ReadoutSUL {
                     detections.put(d.monitor(), new Detection(d.monitor(), d.query(), d.step(), d.finding().confirmed(sut), true, hypothesisStates));
                     retired.add(d.monitor());
                     dfas.remove(d.monitor());
-                    changed = true;
+                    recompile();
                     log.println("[runtime] " + d.monitor() + " confirmed on the SUT (query #" + d.query() + "); monitor retired");
                 } else {
                     detections.put(d.monitor(), new Detection(d.monitor(), d.query(), d.step(),
@@ -276,9 +286,6 @@ public final class RuntimeMonitor implements ReadoutSUL {
             }
         } finally {
             replaying = false;
-        }
-        if (changed) {
-            recompile(); // .e monitors see the confirmed .r verdicts on their unless_violated edges
         }
     }
 }

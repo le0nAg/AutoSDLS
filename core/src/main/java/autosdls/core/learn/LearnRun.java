@@ -59,7 +59,7 @@ import net.automatalib.word.Word;
 /**
  * {@code learn}: adapter → SUL → counters → cache → learner + equivalence oracle → model on disk.
  * The orchestrator (architecture.md T5): the {@code schedule} decides where the property checker
- * sits — after learning ({@code end_only}) or ahead of the conformance oracle on every hypothesis
+ * sits - after learning ({@code end_only}) or ahead of the conformance oracle on every hypothesis
  * ({@code per_hypothesis}, black-box checking). {@link #learn} is the pipeline over any
  * {@link SUL}; {@link #run} is the adapter-backed entry point.
  */
@@ -245,7 +245,7 @@ public final class LearnRun {
             return tester.findCounterExample(hyp, ins);
         });
 
-        // per_hypothesis: black-box checking — the property oracles run first on every hypothesis
+        // per_hypothesis: black-box checking - the property oracles run first on every hypothesis
         // (EQOracleChain(CExFirstOracle(properties), conformance), notes/refactoring-plan.md).
         PropertyOracles.Built bbc = null;
         StateEquivalenceOracle closure = null;
@@ -288,7 +288,7 @@ public final class LearnRun {
                 chain.add(se);
                 chain.add((hyp, ins) -> {
                     if (!se.closed(hyp)) {
-                        System.err.println("[sound-bbc] readout closure: " + se.last().status() + " — " + se.last().detail());
+                        System.err.println("[sound-bbc] readout closure: " + se.last().status() + " - " + se.last().detail());
                     }
                     return bounded.findCounterExample(hyp, ins);
                 });
@@ -423,7 +423,7 @@ public final class LearnRun {
 
     private static List<PropertySpec> loadCatalogue(RunConfig cfg) throws IOException {
         if (!Files.isDirectory(cfg.properties)) {
-            System.err.println("[autosdls] property catalogue not found at " + cfg.properties + " — no property check");
+            System.err.println("[autosdls] property catalogue not found at " + cfg.properties + " - no property check");
             return null;
         }
         return PropertyCatalogue.load(cfg.properties);
@@ -441,7 +441,17 @@ public final class LearnRun {
                 DefaultQuery<String, Word<String>> q = new DefaultQuery<>(Word.fromList(f.inputs()));
                 oracle.processQuery(q);
                 List<String> sut = q.getOutput().asList();
-                Finding c = sut.equals(f.outputs()) ? f.confirmed(sut) : f.notReproduced(sut);
+                Finding c = f.notReproduced(sut);
+                if (sut.equals(f.outputs())) {
+                    Finding observed = f.observed();
+                    confirmed.add(observed);
+                    report.put(e.getKey(), Verdict.VIOLATED, confirmed);
+                    DefaultQuery<String, Word<String>> replay = new DefaultQuery<>(Word.fromList(f.inputs()));
+                    oracle.processQuery(replay);
+                    List<String> second = replay.getOutput().asList();
+                    c = second.equals(sut) ? observed.confirmed(second) : observed.notReproduced(second);
+                    confirmed.removeLast();
+                }
                 confirmed.add(c);
                 out.add(c);
             }
