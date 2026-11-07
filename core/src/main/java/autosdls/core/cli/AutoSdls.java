@@ -88,6 +88,10 @@ public final class AutoSdls implements Callable<Integer> {
         @Option(names = "--repetitions", description = "self-loop repetitions plus continuation probes per hypothesis (0 disables)")
         Integer repetitions;
 
+        @Option(names = "--repeat-measurement", arity = "1", paramLabel = "true|false", description =
+                "estimate observed repeatability before learning with 1000 seeded query pairs and a conditional 95% confidence interval (default: false)")
+        Boolean repeatMeasurement;
+
         @Option(names = "--explore", description = "enable the exploration portfolio (config exploration:) ahead of the conformance tester")
         Boolean explore;
 
@@ -121,6 +125,7 @@ public final class AutoSdls implements Callable<Integer> {
             if (maxStates != null) c.maxStates = maxStates;
             if (seed != null) c.seed = seed;
             if (repetitions != null) c.repetitions = repetitions;
+            if (repeatMeasurement != null) c.repeatMeasurement = repeatMeasurement;
             if (schedule != null) c.schedule = schedule;
             if (soundBbc != null) c.soundBbc = soundBbc;
             if (properties != null) c.properties = properties;

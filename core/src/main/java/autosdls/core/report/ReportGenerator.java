@@ -101,6 +101,34 @@ public final class ReportGenerator {
         row(md, "Seed", config.get("seed"));
         md.append('\n');
 
+        if (info.get("repeatability") instanceof Map<?, ?> measurement) {
+            md.append("### Observed repeatability\n\n");
+            md.append("Before learning, each sampled input word was executed twice from a fresh reset, ")
+              .append("comparing complete abstract output sequences.\n\n");
+            md.append("| Measurement | Value |\n|---|---|\n");
+            row(md, "Status", measurement.get("status"));
+            row(md, "Completed / requested pairs", measurement.get("completed_pairs") + " / " + measurement.get("requested_pairs"));
+            row(md, "Pairs with conflicting outputs", measurement.get("conflicting_pairs"));
+            row(md, "Pairs containing REFUSED / NO_RESPONSE", measurement.get("pairs_with_sink_outputs"));
+            row(md, "Estimated pair agreement (0–1)", measurement.get("pair_agreement"));
+            row(md, "Measurement reset / symbol attempts", measurement.get("reset_attempts") + " / " + measurement.get("symbol_attempts"));
+            row(md, "Measurement time", measurement.get("time_s") + " s");
+            row(md, "Sampling", measurement.get("sampling"));
+            row(md, "Sampling seed", measurement.get("seed"));
+            if (measurement.get("confidence_interval") instanceof Map<?, ?> interval) {
+                row(md, "Conditional 95% Hoeffding interval", interval.get("lower") + " .. " + interval.get("upper"));
+                md.append("\nThe confidence bound assumes ").append(interval.get("assumptions"))
+                  .append(". These assumptions are not established by this experiment; with dependent observations, treat the score as descriptive.\n");
+            }
+            md.append("\nThe estimate is `agreeing_pairs / completed_pairs`, targeting `E_x[sum_y p_x(y)^2]` ")
+              .append("under the stated input distribution. Measurement counters are separate from learning/checking; total time includes measurement. ")
+              .append("Evidence: [query outcomes](").append(measurement.get("evidence_file")).append(").\n\n")
+              .append("This measures the SUT, harness, abstraction and reset together. ")
+              .append("A score of 1 means no disagreement in the sample, not proof of determinism or correct service. ")
+              .append("Stable error/sink outputs also agree. Cross-SUT comparisons require matched alphabets, seeds, concrete parameters, ")
+              .append("reset conditions and observation semantics. Learned deterministic Mealy machines are deterministic by construction.\n\n");
+        }
+
         md.append("### Unexpected behaviours\n\n");
         List<String> unexpected = model != null ? unexpected(model, inputs, info) : List.of();
         if (unexpected.isEmpty()) {

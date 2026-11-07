@@ -11,6 +11,46 @@ AAL is a technique developed starting from Angluin's L* algorithm that allow to 
 
 Working notes on AAL and the toolchain choice are under `notes/`.
 
+### Measuring observed repeatability
+
+Run `make learn name=template batches=core args="--repeat-measurement true"`
+to estimate observed repeatability before learning. The flag accepts `true` or
+`false` (default); the YAML equivalent is `repeat_measurement: true`.
+
+The experiment samples 1,000 input words, executing each twice with a fresh
+reset and comparing the entire abstract output sequence. Lengths are uniform
+from 1 to 20; symbols are uniform over the selected, supported alphabet, with
+replacement. A separate generator uses `--seed` and the sorted alphabet, so
+matching alphabets and seeds produce identical test words across SUTs,
+independently of learning. This adds 2,000 resets and at most 40,000 input steps.
+Measurement bypasses the learning cache and property monitors; its counters are
+reported separately. Total run time includes measurement.
+
+For input word `x`, let `p_x(y)` be the probability of output word `y` after
+reset. The target is `R = E_x[sum_y p_x(y)^2]` under the sampling distribution
+above: the probability that two independent executions agree. The estimate is
+`R_hat = agreeing_pairs / completed_pairs`. On completion, the conditional 95%
+[Hoeffding interval](https://doi.org/10.1080/01621459.1963.10500830) is
+`[R_hat - epsilon, R_hat + epsilon]`, clipped to `[0,1]`, where
+`epsilon = sqrt(log(2/0.05)/(2*1000))`, approximately 0.043.
+This bound requires independent sample pairs, independent executions given each
+word, and a stationary reset distribution; the tool cannot establish these
+assumptions. With history or timing dependence, treat the score as descriptive.
+
+`<name>_repeatability.jsonl` saves every input word and both output words;
+`<name>_repeatability.json` saves the estimate, interval, sampling settings and
+counters. The same summary appears in `<name>_info.json` and the run report.
+Execution failures save partial evidence and an `INCOMPLETE` summary without a
+confidence interval, then abort. Observed disagreements make otherwise-holding
+property verdicts inconclusive.
+
+This estimates repeatability of the SUT, harness, reset and output abstraction
+together. Stable errors also agree; pairs containing `REFUSED` or `NO_RESPONSE`
+are counted separately. A score of one is not proof of determinism or correct
+service. Comparing ARCA with CryptoLib additionally requires matched concrete
+parameters, reset conditions and output semantics. The learned deterministic
+Mealy machines themselves are deterministic by construction.
+
 ## Model Checking
 The second step, to achieve our formal verification, as starting point is going to be the so called "Model Checking".
 Model Checking (MC) consist in comparing the learned automata against a model that we consider correct.

@@ -26,6 +26,7 @@ public final class RunConfig {
     public int bound = 5000;
     public double resetProbability = 0.1;
     public int repetitions = 0;
+    public boolean repeatMeasurement = false;
     /**
      * Sound black-box checking (notes/improvements.md §3, Meijer & van de Pol 2019): on every
      * hypothesis the safety monitors run first, then the readout LTL renderings with lasso
@@ -562,6 +563,12 @@ public final class RunConfig {
         if (y.get("learner") != null) {
             c.learner = y.get("learner").toString();
         }
+        if (y.get("repeat_measurement") != null) {
+            if (!(y.get("repeat_measurement") instanceof Boolean enabled)) {
+                throw new IllegalArgumentException("repeat_measurement must be true or false");
+            }
+            c.repeatMeasurement = enabled;
+        }
         if (y.get("equivalence") instanceof Map<?, ?> eq) {
             Map<String, Object> e = (Map<String, Object>) eq;
             if (e.get("oracle") != null) c.eqOracle = e.get("oracle").toString();
@@ -616,6 +623,7 @@ public final class RunConfig {
         m.put("bound", bound);
         m.put("reset_probability", resetProbability);
         m.put("repetitions", repetitions);
+        m.put("repeat_measurement", repeatMeasurement);
         m.put("sound_bbc", soundBbc);
         m.put("unfolds", unfolds);
         m.put("max_readouts", maxReadouts);

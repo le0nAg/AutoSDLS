@@ -7,6 +7,10 @@ batches: [core]                     # union of named batches; [] = every input
 
 learner: ttt                        # ttt | lsharp | adt | kv | lstar
 
+# Estimate observed repeatability before learning: 1000 seeded input words,
+# two fresh executions each, lengths 1..20, with a conditional 95% confidence interval.
+repeat_measurement: false
+
 equivalence:
   oracle: wmethod                   # wmethod | wpmethod | random-wp+wpmethod | random-wp | random-walk
   max_states: 6                     # wmethod/wpmethod: depth = max_states - |hypothesis|; the

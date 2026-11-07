@@ -206,6 +206,9 @@ public final class LearnRun {
         Alphabet<String> alphabet = usable.toAutomataLib();
         List<PropertySpec> catalogue = loadCatalogue(cfg);
 
+        RepeatabilityMeasurement.Result measurement = cfg.repeatMeasurement
+                ? RepeatabilityMeasurement.run(sul, usable.inputs(), cfg.seed, outDir, modelName) : null;
+
         // per_query: the runtime monitor wraps the SUL and steps every catalogue monitor on every
         // executed pair (prompt-runtime-monitor.md Part A); the rest of the pipeline is per_hypothesis.
         boolean perQuery = cfg.schedule == RunConfig.Schedule.per_query;
@@ -350,12 +353,14 @@ public final class LearnRun {
             if (runtime != null) report.mergeEvidence(runtime.findings());
             if (readoutLtl != null) report.mergeEvidence(readoutLtl.findings());
             boolean consistent = report.allFindings().stream().noneMatch(f -> f.reproduction() == Finding.Reproduction.DIFFERED);
-            report.qualifyForRun(outcome.finalConformanceCompleted() && consistent && explorationResolved);
+            report.qualifyForRun(outcome.finalConformanceCompleted() && consistent && explorationResolved
+                    && (measurement == null || measurement.consistent()));
             if (readoutLtl != null) report.markInconclusive(readoutLtl.inconclusive().keySet());
             findings = report.allFindings();
         }
 
         Map<String, Object> stats = new LinkedHashMap<>();
+        if (measurement != null) stats.put("repeatability", measurement.stats());
         if (repetition != null) stats.put("repetition_counterexamples", repetition.counterexamples());
         if (exploration != null) stats.put("exploration", exploration.stats());
         stats.put("learning_rounds", exp.getRounds().getCount());
@@ -377,7 +382,8 @@ public final class LearnRun {
         stats.put("outputs_seen", outputsSeen(model, alphabet));
         stats.put("schedule", cfg.schedule.name());
         stats.put("run_outcome", outcome.toJson());
-        stats.put("evidence_consistent", findings.stream().noneMatch(f -> f.reproduction() == Finding.Reproduction.DIFFERED));
+        stats.put("evidence_consistent", findings.stream().noneMatch(f -> f.reproduction() == Finding.Reproduction.DIFFERED)
+                && (measurement == null || measurement.consistent()));
         if (report != null) {
             stats.put("property_verdicts", report.summary());
             stats.put("findings", findings.size());
