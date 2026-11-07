@@ -20,7 +20,7 @@ an attack under the definition).
 Outputs go under --out only, which must lie outside this repository: campaign results are data
 (Data/campaigns/... for public SUTs, Data/private/... for private ones), and nothing here writes
 the adapter's name into a tracked file."""
-import argparse, concurrent.futures, copy, datetime, hashlib, json, os, shutil, subprocess, sys, yaml
+import argparse, collections, concurrent.futures, copy, datetime, hashlib, json, os, re, shutil, subprocess, sys, yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -39,6 +39,8 @@ ap.add_argument('--timeout', type=int, default=7200, help='seconds per learning 
 ap.add_argument('--jobs', type=int, default=1, help='series learned in parallel')
 ap.add_argument('--seed', type=int, default=0)
 ap.add_argument('--dry-run', action='store_true')
+ap.add_argument('--reverdict', action='store_true',
+                help='recompute verdicts and SUMMARY.md from the runs already under --out, without learning')
 args = ap.parse_args()
 
 OUT = os.path.abspath(args.out)
@@ -101,22 +103,27 @@ def learn(sdir, name, batches, oracle, bound, max_states, log):
     if args.dry_run:
         print('  [dry-run]', name, oracle, f'bound={bound}', f'max_states={max_states}')
         return {'automaton_size': None, 'dry_run': True}
-    with open(cfg_path, 'w') as f:
-        yaml.safe_dump(config_for(batches, oracle, bound, max_states), f, sort_keys=False)
-    os.makedirs(rdir, exist_ok=True)
-    try:
-        with open(os.path.join(sdir, name + '.log'), 'w') as lf:
-            p = subprocess.run(cmd, cwd=REPO, stdout=lf, stderr=subprocess.STDOUT, timeout=args.timeout)
-        rc = p.returncode
-    except subprocess.TimeoutExpired:
-        rc = 'timeout'
     info_path = os.path.join(rdir, 'm_info.json')
+    if args.reverdict:
+        rc = 0 if os.path.exists(info_path) else 'missing'
+    else:
+        with open(cfg_path, 'w') as f:
+            yaml.safe_dump(config_for(batches, oracle, bound, max_states), f, sort_keys=False)
+        os.makedirs(rdir, exist_ok=True)
+        rc = run(cmd, os.path.join(sdir, name + '.log'))
     info = json.load(open(info_path)) if os.path.exists(info_path) else {}
     info['_rc'] = rc
     info['_dir'] = rdir
     fpath = os.path.join(rdir, 'm_findings.json')
     info['_findings'] = json.load(open(fpath)) if os.path.exists(fpath) else []
     return info
+
+def run(cmd, logfile):
+    try:
+        with open(logfile, 'w') as lf:
+            return subprocess.run(cmd, cwd=REPO, stdout=lf, stderr=subprocess.STDOUT, timeout=args.timeout).returncode
+    except subprocess.TimeoutExpired:
+        return 'timeout'
 
 def wp_estimate(n, inputs, k):
     """Upper estimate of the Wp suite at depth k on an n-state hypothesis: access words x middle
@@ -129,20 +136,120 @@ def classify(witness, attacker):
     if not any(roles[i][attacker] == 'atk' for i in witness): return 'no_attacker_input'
     return 'attack'
 
+ACCEPT = 'OK'
+LOST = {'NO_RESPONSE', 'REFUSED'}
+
+def load_dot(path):
+    """Same reader as scripts/check-properties.py."""
+    trans, init = {}, None
+    for line in open(path):
+        m = re.match(r'\s*(\w+)\s*->\s*(\w+)\s*\[label="([^/]+?)\s*/\s*([^"]+?)"\]', line)
+        if m:
+            s, t, i, o = m.groups(); trans.setdefault(s, {})[i.strip()] = (o.strip(), t)
+        m = re.match(r'\s*__start\d*\s*->\s*(\w+)', line)
+        if m: init = m.group(1)
+    return init, trans
+
+def monitor_dfa(name):
+    pid, _, vn = name.partition('.')
+    p = yaml.safe_load(open(os.path.join(MON, pid + '.yaml')))
+    return p.get('machine'), (p['variants'][vn] if vn else p)['dfa']
+
+def high_paths(a, info):
+    """Definition clause 2 on the model: shortest path per monitor BAD edge, using only inputs the
+    attacker can produce or rely on (atk|env), whose BAD step is a high output — the SUT answered
+    OK (frame or command accepted), or for an .e tracker the effect it records. A monitor that is
+    violated only by a rejection with the wrong error code is a conformance finding, not an attack.
+    Same product semantics as check-properties.py (first match wins, unmatched pairs self-loop)."""
+    init, trans = load_dot(os.path.join(info['_dir'], 'm.dot'))
+    violated = set(info.get('property_verdicts', {}).get('VIOLATED', []))
+    usable = lambda i: roles.get(i, {}).get(a['attacker']) in ('atk', 'env')
+    out = []
+    for name in a['monitors']:
+        if name.endswith('.r'):
+            continue
+        machine, dfa = monitor_dfa(name)
+        stateless = all(q == 'q0' for q in dfa['states'] if q not in ('BAD', 'DESYNC', 'LOST'))
+        q0 = dfa['initial'] if stateless else info.get('adapter_initial', {}).get(machine, dfa['initial'])
+        start = (init, q0); seen = {start}; queue = collections.deque([(start, [])]); found = {}
+        while queue:
+            (s, q), tr = queue.popleft()
+            for i in sorted(trans.get(s, {})):
+                if not usable(i):
+                    continue
+                o, s2 = trans[s][i]
+                if o in LOST:
+                    continue
+                q2, t = q, None
+                if i in dfa['alphabet']['inputs']:
+                    for c in dfa['transitions']:
+                        if c['from'] == q and c['in'] == i and (c['out'] == '*' or
+                                (c['out'][1:] != o if c['out'].startswith('!') else c['out'] == o)):
+                            q2, t = ('DESYNC' if c.get('unless_violated') in violated else c['to']), c
+                            break
+                trace = tr + [(i, o)]
+                if q2 == 'BAD':
+                    if name.endswith('.e') or o == ACCEPT:
+                        found.setdefault((t['from'], i, o), trace)
+                    continue
+                if q2 in ('DESYNC', 'LOST') or (s2, q2) in seen:
+                    continue
+                seen.add((s2, q2)); queue.append(((s2, q2), trace))
+        for (fr, i, o), trace in found.items():
+            if name.endswith('.e') and not caused([x for x, _ in trace], a['attacker'], init, trans):
+                continue
+            if any(roles[x][a['attacker']] == 'atk' for x, _ in trace):
+                out.append({'monitor': name, 'edge': f'{fr} --{i}/{o}-> BAD',
+                            'trace': ' · '.join(f'{x}/{y}' for x, y in trace)})
+    return out
+
+def run_model(init, trans, inputs):
+    s, outs = init, []
+    for i in inputs:
+        o, s = trans[s][i]
+        outs.append(o)
+    return outs
+
+def caused(trace_inputs, attacker, init, trans):
+    """Counterfactual for an .e witness: does dropping one earlier step change the final output on
+    the model? If no single drop does, the BAD step is unconditional (e.g. a command that always
+    fails), so the tracker's "effect" is not caused by anything in the witness. (attacker unused:
+    in a chain the enabling step is env, CREATE_SA in ATK-C01, and the attacker's step is last.)"""
+    final = run_model(init, trans, trace_inputs)[-1]
+    for k in range(len(trace_inputs) - 1):
+        rest = trace_inputs[:k] + trace_inputs[k + 1:]
+        if run_model(init, trans, rest)[-1] != final:
+            return True
+    return False
+
 def verdict(a, info, certified, N):
     pv = info.get('property_verdicts', {})
     by_mon = {m: next((v for v, ms in pv.items() if m in ms), 'UNKNOWN') for m in a['monitors']}
     found = [f for f in info.get('_findings', []) if f.get('monitor') in a['monitors'] and f.get('confirmedOnSut')]
     witnesses = []
+    dot = os.path.join(info['_dir'], 'm.dot')
+    model = load_dot(dot) if os.path.exists(dot) else None
     for f in found:
         cls = classify(f['inputs'], a['attacker'])
+        if f['monitor'].endswith('.e'):
+            if cls == 'attack' and model and not caused(f['inputs'], a['attacker'], *model):
+                cls = 'no_attacker_effect'
+        elif cls == 'attack' and not (f['outputs'] and f['outputs'][-1] == ACCEPT):
+            cls = 'rejected_wrong_code'
         witnesses.append({'monitor': f['monitor'], 'edge': f.get('edge'), 'class': cls,
                           'trace': ' · '.join(f'{i}/{o}' for i, o in zip(f['inputs'], f['outputs']))})
+    model_paths = high_paths(a, info) if os.path.exists(os.path.join(info['_dir'], 'm.dot')) else []
+    confirmed = {w['trace'] for w in witnesses}
+    model_only = [p for p in model_paths if p['trace'] not in confirmed]
     effect = [w for w in witnesses if w['class'] == 'attack' and not w['monitor'].endswith('.r')]
     if effect:
         v = 'VIOLATED'
     elif any(w['class'] == 'attack' for w in witnesses):
         v = 'REPORTING_ONLY' if any(m.endswith('.e') for m in a['monitors']) else 'VIOLATED'
+    elif model_only:
+        v = 'MODEL_ONLY'          # a high path in the learned model that no confirmed finding replayed
+    elif any(w['class'] in ('rejected_wrong_code', 'no_attacker_effect') for w in witnesses):
+        v = f'ABSENT<={N}' if certified else 'NOT_OBSERVED'
     elif witnesses:
         v = 'OUT_OF_MODEL'
     elif all(s == 'NOT_APPLICABLE' for s in by_mon.values()):
@@ -154,7 +261,7 @@ def verdict(a, info, certified, N):
     else:
         v = 'NOT_OBSERVED'
     return {'attack': a['id'], 'attacker': a['attacker'], 'goal': a['goal'], 'verdict': v,
-            'monitors': by_mon, 'witnesses': witnesses}
+            'monitors': by_mon, 'witnesses': witnesses, 'model_paths': model_paths}
 
 def run_series(key, group):
     sdir = os.path.join(OUT, 'series', key)
@@ -170,8 +277,9 @@ def run_series(key, group):
         if args.dry_run:
             if rnd == 1: break
             continue
-        last = info
         sizes.append(info.get('automaton_size'))
+        if info['_rc'] == 0:
+            last = info     # verdicts come from the last completed run, never from a failed one
         print(f"[{key}] stabilise round {rnd}: bound {bound}, {sizes[-1]} states, rc {info['_rc']}")
         if info['_rc'] != 0 or sizes[-1] is None:
             break
@@ -183,7 +291,8 @@ def run_series(key, group):
     if args.dry_run:
         learn(sdir, 'certify', batches, 'random-wp+wpmethod', args.bound0, 0, log)
     elif stable is None:
-        out['certify'] = 'NOT_CERTIFIED: size not stable' if (last or {}).get('_rc') == 0 else 'NOT_CERTIFIED: run failed'
+        out['certify'] = ('NOT_CERTIFIED: size not stable' if info.get('_rc') == 0
+                          else f"NOT_CERTIFIED: stabilise round {len(sizes) - 1} rc={info.get('_rc')}")
     else:
         N = stable + args.k
         est = wp_estimate(stable, n_inputs, args.k)
@@ -240,10 +349,12 @@ lines = [f"# Attack campaign — {started}", '',
          '|---|---|---|---|---|---|---|---|']
 for s in results:
     for v in s.get('verdicts', []) or [{'attack': '—', 'attacker': '', 'goal': '', 'verdict': '', 'witnesses': []}]:
-        w = next((x for x in v['witnesses'] if x['class'] == 'attack'), v['witnesses'][0] if v['witnesses'] else None)
+        w = next((x for x in v['witnesses'] if x['class'] == 'attack'), None) \
+            or (dict(v['model_paths'][0], **{'class': 'model only, not replayed'}) if v.get('model_paths') else None) \
+            or (v['witnesses'][0] if v['witnesses'] else None)
         lines.append(f"| {s['series']} | {s['stabilise_sizes']} | {s.get('certify', '')} | `{v['attack']}` | "
                      f"{v['attacker']} | {v['goal']} | **{v['verdict']}** | "
-                     f"{('`' + w['trace'] + '` (' + w['monitor'] + ')') if w else ''} |")
+                     f"{('`' + w['trace'] + '` (' + w['monitor'] + ', ' + w['class'] + ')') if w else ''} |")
 with open(os.path.join(OUT, 'SUMMARY.md'), 'w') as f:
     f.write('\n'.join(lines) + '\n')
 print('\n'.join(lines))
