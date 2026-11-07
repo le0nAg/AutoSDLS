@@ -42,8 +42,11 @@ public final class RunOutput {
         writeAut(model, alphabet, outDir.resolve(name + ".aut"));
         ObjectMapper om = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
         om.writeValue(outDir.resolve(name + "_info.json").toFile(), stats);
-        if (log != null) {
-            try (Writer w = Files.newBufferedWriter(outDir.resolve(name + "_trace.log"))) {
+        Path tracePath = outDir.resolve(name + "_trace.log").toAbsolutePath().normalize();
+        if (log != null && tracePath.equals(log.streamTarget())) {
+            log.close();                                   // already on disk, entry by entry
+        } else if (log != null) {
+            try (Writer w = Files.newBufferedWriter(tracePath)) {
                 for (TraceLog.Entry e : log.entries()) {
                     w.write(e.toString());
                     w.write('\n');

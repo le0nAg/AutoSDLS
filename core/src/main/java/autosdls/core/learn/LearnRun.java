@@ -199,6 +199,9 @@ public final class LearnRun {
         if (cfg.soundBbc) {
             LtsminCheck.configurePath(null); // before the first AutomataLib class: its settings are read once
         }
+        if (log != null && log.streamTarget() == null) {
+            log.streamTo(outDir.resolve(modelName + "_trace.log"));   // held whole, it outgrows the heap
+        }
         Instant t0 = Instant.now();
         Alphabet<String> alphabet = usable.toAutomataLib();
         List<PropertySpec> catalogue = loadCatalogue(cfg);
