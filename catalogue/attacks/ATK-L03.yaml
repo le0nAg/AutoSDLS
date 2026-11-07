@@ -18,3 +18,4 @@ monitors:
 - DP-3
 nl: A legitimate frame the attacker withheld, delivered once its sequence number lies outside [ARSN, ARSN+ARSNW],
   is accepted.
+frame_types: [TC, TM, AOS]   # re-run per frame type (AUTOSDLS_FRAME), same monitors

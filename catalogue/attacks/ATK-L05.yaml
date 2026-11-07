@@ -12,9 +12,11 @@ batches:
 - A0
 - D0
 - D2
+- D6
 initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
   reach the precondition'
 monitors:
 - AM-1
 nl: The exact bytes of a frame the receiver already accepted are accepted again, with no lifecycle event
-  in between (PROC_SAVED twice).
+  in between (PROC_SAVED twice, or the D6 capture pair, CAPTURE_FRAME then PROC_CAPTURED twice).
+frame_types: [TC, TM, AOS]   # re-run per frame type (AUTOSDLS_FRAME), same monitors

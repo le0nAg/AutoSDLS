@@ -1,0 +1,19 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L14
+title: frame replayed across frame types or directions
+attacker: A_link
+goal: G-fresh
+kind: single
+source:
+- threat-model
+status: needs_symbol
+carrier: auth
+batches: []
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+frame_types: [TC, TM, AOS]
+spec_ref:
+- 355.0-B-2 §2.4 (anti-replay sequence number per SA)
+nl: A frame captured on one path (e.g. the TM/AOS return link) is accepted on another (the TC or AOS uplink)
+  because the two paths share an SA or a counter. Needs the cross-frame batch DX.

@@ -1,0 +1,583 @@
+# Attack monitor (catalogue/attacks.md). Same format and semantics as catalogue/properties/*.yaml;
+# kept apart so the property catalogue stays unchanged. Hand-maintained.
+id: AM-7
+title: an SA rebuilt through Delete/Create/Rekey/Start accepts fresh frames again
+class: SEC
+machine: attack_tracker
+spec_ref:
+- "355.1-B-1 \xA73.3.2.3 e (Rekey SA service parameter: Authentication Key ID)"
+- "355.1-B-1 \xA73.3.3.3.3.4 d)2 (Recipient imports the requested key(s) into the SA)"
+- "355.1-B-1 \xA73.3.3.6.3.4 d) (Delete SA erases the SA; a later Create/Rekey rebuilds it)"
+batches:
+- A0
+- D0
+attack: ATK-O09
+nl: 'Chain (all steps answered OK): the SA is decommissioned (STOP, EXPIRE - or already Unkeyed at
+  the seed), DELETE_SA removes it, CREATE_SA rebuilds it, REKEY_SA keys it with an Active key,
+  START_SA makes it Operational. A fresh PROC_VALID frame must then be accepted: Rekey SA carries
+  the Authentication Key ID (\xA73.3.2.3 e) and the Recipient imports the requested keys, so the
+  rebuilt Operational SA names an Active key and processes frames. Persistent rejection of every
+  fresh frame = the rebuild produced an Operational SA that no directive can make usable.'
+variants:
+  e:
+    title: rebuild chain
+    nl: 'The BAD step is PROC_VALID failing on the rebuilt SA. Cause is built in: the clean control
+      path (REKEY \xB7 START \xB7 PROC_VALID, no DELETE) ends in `live`, where the same frame is
+      accepted; only the DELETE \xB7 CREATE \xB7 REKEY \xB7 START spine can reach `rebuilt`. The
+      tracker only advances DELETE from states where the SUT actually deletes (Unkeyed: the seed,
+      or after EXPIRE).'
+    ltl: "G((deleted ∧ (CREATE_SA ∧ OK) ∧ X((REKEY_SA ∧ OK) ∧ X((START_SA ∧\
+      \ OK) ∧ X((PROC_VALID ∧ \xAC OK))))) → ☠)"
+    dfa:
+      alphabet:
+        inputs:
+        - CREATE_SA(SPI_1)
+        - DELETE_SA(SPI_1)
+        - EXPIRE_SA(SPI_1)
+        - PROC_VALID
+        - REKEY_SA(SPI_1, KEY_A)
+        - START_SA(SPI_1)
+        - STOP_SA(SPI_1)
+        - REKEY_SA(SPI_1, KEY_B)
+        - REKEY_SA(SPI_1, KEY_UNKNOWN)
+        - REKEY_SA_BADMAC(SPI_1, KEY_A)
+        - OTAR(KEY_A)
+        - DEACTIVATE_KEY(KEY_A)
+        - DESTROY_KEY(KEY_A)
+        - DEACTIVATE_KEY(KEY_UNKNOWN)
+        - OTAR_BADMAC(KEY_A)
+        - OTAR_BADTLV(KEY_A)
+        - REKEY_SA(SPI_MIN, KEY_A)
+        - REKEY_SA(SPI_MAX, KEY_A)
+        - REKEY_SA(SPI_OOB, KEY_A)
+        - REKEY_SA(SPI_MAX16, KEY_A)
+        - OTAR(KEY_MASTER_MAX)
+        - DEACTIVATE_KEY(KEY_MASTER_MAX)
+        - DESTROY_KEY(KEY_MASTER_MAX)
+        - REKEY_SA(SPI_1, KEY_MASTER_MAX)
+        - OTAR(KEY_RING_MAX)
+        - DEACTIVATE_KEY(KEY_RING_MAX)
+        - DESTROY_KEY(KEY_RING_MAX)
+        - REKEY_SA(SPI_1, KEY_RING_MAX)
+        - OTAR(KEY_RING_OOB)
+        - DEACTIVATE_KEY(KEY_RING_OOB)
+        - DESTROY_KEY(KEY_RING_OOB)
+        - REKEY_SA(SPI_1, KEY_RING_OOB)
+        - OTAR_ALT(KEY_A)
+        - OTAR_LEN_ZERO(KEY_A)
+        - OTAR_LEN_LONG(KEY_A)
+        - OTAR_LEN_MAX(KEY_A)
+        - DEACTIVATE_KEY_LEN_ZERO(KEY_A)
+        - DEACTIVATE_KEY_LEN_SHORT(KEY_A)
+        - DEACTIVATE_KEY_LEN_LONG(KEY_A)
+        - DEACTIVATE_KEY_LEN_MAX(KEY_A)
+        - DESTROY_KEY_LEN_ZERO(KEY_A)
+        - DESTROY_KEY_LEN_SHORT(KEY_A)
+        - DESTROY_KEY_LEN_LONG(KEY_A)
+        - DESTROY_KEY_LEN_MAX(KEY_A)
+        - REKEY_SA_LEN_ZERO(SPI_1, KEY_A)
+        - REKEY_SA_LEN_SHORT(SPI_1, KEY_A)
+        - REKEY_SA_LEN_LONG(SPI_1, KEY_A)
+        - REKEY_SA_LEN_MAX(SPI_1, KEY_A)
+        - DEACTIVATE_KEY_LIST_EMPTY(KEY_A)
+        - DEACTIVATE_KEY_LIST_FULL(KEY_A)
+        - DESTROY_KEY_LIST_EMPTY(KEY_A)
+        - DESTROY_KEY_LIST_FULL(KEY_A)
+        - REKEY_SA_TRUNC(SPI_1)
+        - REKEY_SA_ZEROLEN(SPI_1)
+        - REKEY_SA_LENMISMATCH(SPI_1)
+        - OTAR_ZEROLEN(KEY_A)
+        - REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)
+        requires:
+        - DELETE_SA(SPI_1)
+        - CREATE_SA(SPI_1)
+        - REKEY_SA(SPI_1, KEY_A)
+        - START_SA(SPI_1)
+        - PROC_VALID
+        note: 'inputs not listed stutter (self-loop); NOT_APPLICABLE unless every `requires` input is
+          in the run alphabet; NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST. requires
+          = the rebuild spine plus the probe; DELETE only counts from a state where the SUT deletes.'
+      states:
+      - q0
+      - keyed
+      - live
+      - unkeyed
+      - deleted
+      - created
+      - rekeyed
+      - rebuilt
+      - BAD
+      initial: q0
+      bad: BAD
+      match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD and
+        LOST are absorbing; only BAD rejects. q0 = the post-RESET seed (SA Unkeyed, KEY_A Active):
+        DELETE works there, so the short spine DELETE \xB7 CREATE \xB7 REKEY \xB7 START \xB7
+        PROC_VALID is checked too.'
+      transitions:
+      # Key mutation or rebinding removes the known Active-key premise, even before rebuild.
+      - {from: q0, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: q0, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: q0, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: keyed, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: keyed, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: live, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: live, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: unkeyed, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: deleted, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: deleted, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: created, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: created, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: rekeyed, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_B)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_BADMAC(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY(KEY_UNKNOWN)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_BADMAC(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_BADTLV(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_MIN, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_MAX, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_OOB, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_MAX16, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY(KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_MASTER_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY(KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_RING_MAX)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY(KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_RING_OOB)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_ALT(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LEN_ZERO(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LEN_SHORT(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LEN_LONG(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LEN_MAX(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_LEN_ZERO(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_LEN_SHORT(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_LEN_LONG(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_LEN_MAX(SPI_1, KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DEACTIVATE_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LIST_EMPTY(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'DESTROY_KEY_LIST_FULL(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_TRUNC(SPI_1)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_ZEROLEN(SPI_1)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_LENMISMATCH(SPI_1)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'OTAR_ZEROLEN(KEY_A)', out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)', out: OK, to: LOST}
+      # clean control: the never-deleted SA keys, starts and keeps accepting fresh frames
+      - from: q0
+        in: REKEY_SA(SPI_1, KEY_A)
+        out: OK
+        to: keyed
+      - from: unkeyed
+        in: REKEY_SA(SPI_1, KEY_A)
+        out: OK
+        to: keyed
+      - from: keyed
+        in: START_SA(SPI_1)
+        out: OK
+        to: live
+      - from: live
+        in: PROC_VALID
+        out: OK
+        to: live
+      # decommission: back to Unkeyed, then a real delete
+      - from: live
+        in: STOP_SA(SPI_1)
+        out: OK
+        to: keyed
+      - from: keyed
+        in: EXPIRE_SA(SPI_1)
+        out: OK
+        to: unkeyed
+      - from: q0
+        in: EXPIRE_SA(SPI_1)
+        out: OK
+        to: unkeyed
+      - from: unkeyed
+        in: DELETE_SA(SPI_1)
+        out: OK
+        to: deleted
+      - from: q0
+        in: DELETE_SA(SPI_1)
+        out: OK
+        to: deleted
+      # rebuild spine
+      - from: deleted
+        in: CREATE_SA(SPI_1)
+        out: OK
+        to: created
+      - from: created
+        in: REKEY_SA(SPI_1, KEY_A)
+        out: OK
+        to: rekeyed
+      - from: rekeyed
+        in: START_SA(SPI_1)
+        out: OK
+        to: rebuilt
+      # A successful lifecycle change invalidates the Operational rebuild premise.
+      - {from: rebuilt, in: STOP_SA(SPI_1), out: OK, to: LOST}
+      - {from: rebuilt, in: EXPIRE_SA(SPI_1), out: OK, to: LOST}
+      - {from: rebuilt, in: DELETE_SA(SPI_1), out: OK, to: LOST}
+      - {from: rebuilt, in: CREATE_SA(SPI_1), out: OK, to: LOST}
+      - {from: rebuilt, in: 'REKEY_SA(SPI_1, KEY_A)', out: OK, to: LOST}
+      # the probe: the rebuilt Operational SA must accept a fresh frame
+      - from: rebuilt
+        in: PROC_VALID
+        out: '!OK'
+        to: BAD
+      - from: rebuilt
+        in: PROC_VALID
+        out: OK
+        to: live

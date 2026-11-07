@@ -3,13 +3,15 @@
   "role_perspective": {
     "role": "Recipient",
     "peer": "Initiator",
-    "note": "The SUL is the on-board / recipient SDLS security function (a linkable library, e.g. NASA CryptoLib). EP Command PDUs travel Initiator->Recipient and are 'receive' events; EP Reply PDUs are 'send'. ApplySecurity is a sending-end function (out of the recipient's learning scope); ProcessSecurity is the receiving-end data-plane function and is in scope."
+    "note": "The SUL is the on-board / recipient SDLS security function (a linkable library, e.g. NASA CryptoLib). EP Command PDUs travel Initiator->Recipient and are 'receive' events; EP Reply PDUs are 'send'. ApplySecurity is a sending-end function (out of the recipient's learning scope); ProcessSecurity is the receiving-end data-plane function and is in scope. Frame type (added 2026-10-21): the data plane is parameterised by v_frame_type, a per-campaign constant. From the Recipient (on-board) perspective: on TC the Recipient runs ProcessSecurity; on TM it runs ApplySecurity only (TM is the return link, ProcessSecurity on TM is the ground/Initiator function); on AOS it can run either, AOS being usable on both links. Elements that belong to the Initiator side carry role_by_frame_type entries naming the Initiator; they are kept so an SUT that implements both ends (e.g. a library also used on ground) can be tested, but a strict one-role reading treats them as out of the Recipient scope."
   },
   "documents": [
-    { "id": "355.1-B-1", "title": "Space Data Link Security Protocol—Extended Procedures", "issue": "Blue Book, Issue 1, February 2020", "normative": true, "regime": "formulaic_standard" },
+    { "id": "355.1-B-1", "title": "Space Data Link Security Protocol-Extended Procedures", "issue": "Blue Book, Issue 1, February 2020", "normative": true, "regime": "formulaic_standard" },
     { "id": "355.0-B-2", "title": "Space Data Link Security Protocol", "issue": "Blue Book, Issue 2, July 2022", "normative": true, "regime": "formulaic_standard" },
-    { "id": "350.11-G-1", "title": "SDLS Protocol—Extended Procedures—Summary of Concept and Rationale", "issue": "Green Book, Issue 1, 2024", "normative": false, "regime": "mixed" },
-    { "id": "350.5-G-2", "title": "SDLS Protocol—Summary of Concept and Rationale", "issue": "Green Book, Issue 2, 2024", "normative": false, "regime": "mixed" }
+    { "id": "350.11-G-1", "title": "SDLS Protocol-Extended Procedures-Summary of Concept and Rationale", "issue": "Green Book, Issue 1, 2024", "normative": false, "regime": "mixed" },
+    { "id": "350.5-G-2", "title": "SDLS Protocol-Summary of Concept and Rationale", "issue": "Green Book, Issue 2, 2024", "normative": false, "regime": "mixed" },
+    { "id": "132.0-B-3", "title": "TM Space Data Link Protocol", "issue": "Blue Book, Issue 3, October 2021", "normative": true, "regime": "formulaic_standard" },
+    { "id": "732.0-B-4", "title": "AOS Space Data Link Protocol", "issue": "Blue Book, Issue 4, October 2021", "normative": true, "regime": "formulaic_standard" }
   ],
 
   "machines": [
@@ -47,7 +49,7 @@
     { "id": "e_key_verification_reply", "name": "Key Verification Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.5.3.5; §5.4.2.5", "pass": "text" } },
     { "id": "e_key_destruction", "name": "Key Destruction", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0110", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.4; §5.4.2.4", "pass": "both" } },
     { "id": "e_key_inventory", "name": "Key Inventory", "direction": "receive", "has_reply": true, "reply_event": "e_key_inventory_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0111", "group": "00 (Key Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.2.3.6; §5.4.2.6", "pass": "both" } },
-    { "id": "e_key_inventory_reply", "name": "Key Inventory Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.6.3.4", "pass": "text", "note": "Returns (Key ID, Key State) pairs — direct state readout." } },
+    { "id": "e_key_inventory_reply", "name": "Key Inventory Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.6.3.4", "pass": "text", "note": "Returns (Key ID, Key State) pairs - direct state readout." } },
 
     { "id": "e_create_sa", "name": "Create SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0001", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.5; §5.5.1.6", "pass": "both" } },
     { "id": "e_delete_sa", "name": "Delete SA", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0100", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.6; §5.5.1.7", "pass": "both" } },
@@ -60,7 +62,7 @@
     { "id": "e_read_arsn", "name": "Read Anti-Replay Sequence Number", "direction": "receive", "has_reply": true, "reply_event": "e_read_arsn_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0000", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.10; §5.5.1.11", "pass": "both" } },
     { "id": "e_read_arsn_reply", "name": "Read ARSN Response", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.10.3.4", "pass": "text" } },
     { "id": "e_sa_status_request", "name": "SA Status Request", "direction": "receive", "has_reply": true, "reply_event": "e_sa_status_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "1111", "group": "01 or 10 (SA Management)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.3.3.9; §5.5.1.10", "pass": "both" } },
-    { "id": "e_sa_status_reply", "name": "SA Status Request Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.9.3.4", "pass": "text", "note": "Returns the most recent SA state transition, or current state — direct state readout." } },
+    { "id": "e_sa_status_reply", "name": "SA Status Request Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.9.3.4", "pass": "text", "note": "Returns the most recent SA state transition, or current state - direct state readout." } },
 
     { "id": "e_ping", "name": "Ping", "direction": "receive", "has_reply": true, "reply_event": "e_ping_reply", "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0001", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1; §3.4.3.1; §5.6.1.1", "pass": "both" } },
     { "id": "e_ping_reply", "name": "Ping Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.1.3.3", "pass": "text" } },
@@ -74,21 +76,43 @@
     { "id": "e_self_test_reply", "name": "Self-Test Reply", "direction": "send", "pdu": "pdu_ep_reply", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.5.3.4; §3.4.2.5 (result OK/NOK)", "pass": "text" } },
     { "id": "e_alarm_flag_reset", "name": "Alarm Flag Reset", "direction": "receive", "has_reply": false, "pdu": "pdu_ep_command", "field_enum": { "field": "procedure_identification", "value": "0111", "group": "11 (Security Monitoring & Control)" }, "provenance": { "doc": "355.1-B-1", "ref": "table 5-1 (‘Reset Alarm Flag’); §3.4.3.6; §5.6.1.6", "pass": "both" } },
 
-    { "id": "e_process_security", "name": "ProcessSecurity", "direction": "receive", "has_reply": true, "reply_event": "e_process_security_return", "pdu": "pdu_protected_frame", "provenance": { "doc": "355.0-B-2", "ref": "§3.3", "pass": "text", "note": "Data-plane receive function. Consumes a protected TC/TM/AOS/USLP Transfer Frame." } },
+    { "id": "e_process_security", "name": "ProcessSecurity", "direction": "receive", "has_reply": true, "reply_event": "e_process_security_return", "pdu": "pdu_protected_frame", "provenance": { "doc": "355.0-B-2", "ref": "§3.3; §3.3.2.2-§3.3.2.4; §4.2.4", "pass": "text", "note": "Data-plane receive function. Consumes a protected TC/TM/AOS/USLP Transfer Frame." }, "frame_types": ["TC", "TM", "AOS"], "role_by_frame_type": { "TC": "Recipient (uplink, in scope)", "TM": "Initiator (ground; TM is the return link)", "AOS": "Recipient when AOS is used on the forward link, Initiator on the return link" }, "payload_by_frame_type": { "TC": "pdu_protected_frame", "TM": "pdu_tm_protected_frame", "AOS": "pdu_aos_protected_frame" } },
     { "id": "e_process_security_return", "name": "ProcessSecurity Return + Verification Status", "direction": "send", "provenance": { "doc": "355.0-B-2", "ref": "§3.3.3", "pass": "text", "note": "Verification Status Code ∈ {no failure, invalid SPI, MAC verification failure, anti-replay sequence number failure, padding error}." } },
-    { "id": "e_apply_security", "name": "ApplySecurity", "direction": "send", "provenance": { "doc": "355.0-B-2", "ref": "§3.2", "pass": "text", "note": "Sending-end function; from the Recipient's perspective this is out of learning scope but is used by the harness to mint a valid protected frame to feed ProcessSecurity." } }
+    { "id": "e_apply_security", "name": "ApplySecurity", "direction": "send", "provenance": { "doc": "355.0-B-2", "ref": "§3.2; §3.2.2.2-§3.2.2.4; §4.2.3", "pass": "text", "note": "Sending-end function. On TC it is out of the Recipient learning scope and the harness uses it to mint the frame fed to ProcessSecurity. On TM (and AOS return link) it IS the on-board data-plane function: it selects the SA from the GVCID (§4.2.3.2.1), and only one SA at a time may be active per GVCID (§4.2.2.2.2)." }, "frame_types": ["TC", "TM", "AOS"], "role_by_frame_type": { "TC": "Initiator (ground; harness-only helper on a Recipient SUT)", "TM": "Recipient (on-board return link, in scope)", "AOS": "Recipient on the return link, Initiator on the forward link" }, "payload_by_frame_type": { "TC": "pdu_protected_frame", "TM": "pdu_tm_protected_frame", "AOS": "pdu_aos_protected_frame" } },
+    { "id": "e_fsr_report", "name": "Frame Security Report in the OCF", "direction": "send", "has_reply": false, "pdu": "pdu_fsr", "frame_types": ["TM", "AOS"], "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.1.2, §4.2.2.1.3; annex D1.2.1", "pass": "text", "note": "Carried by return-link TM / AOS frames (MC_OCF or VC_OCF), alternating with the CLCW when COP-1 reports on the same VC (D1.2.1 b). Not a reply to a specific input: downstream it is an observation, never a learning input." } }
   ],
 
   "variables": [
     { "id": "v_spi", "name": "Security Parameter Index (SPI)", "kind": "identifier", "persistent": true, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.2; FSR bits 8-23 §4.2.2.6", "pass": "text", "note": "16-bit. Values 0 and 65535 are reserved (355.0-B-1) and used as the EP carrier SA." } },
     { "id": "v_key_id", "name": "Key ID", "kind": "identifier", "persistent": true, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.2; §5.4.2", "pass": "text" } },
-    { "id": "v_arsn", "name": "Anti-Replay Sequence Number (ARSN)", "kind": "counter", "persistent": true, "reset_by": ["e_set_arsn", "e_rekey_sa", "e_create_sa"], "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.7; FSR bits 24-31 §4.2.2.6.2", "pass": "text", "note": "Managed bit-length. Initialised at SA activation, incremented per Transfer Frame. Drifts across queries — a reset hazard." } },
+    { "id": "v_arsn", "name": "Anti-Replay Sequence Number (ARSN)", "kind": "counter", "persistent": true, "reset_by": ["e_set_arsn", "e_rekey_sa", "e_create_sa"], "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.7; FSR bits 24-31 §4.2.2.6.2", "pass": "text", "note": "Managed bit-length. Initialised at SA activation, incremented per Transfer Frame. Drifts across queries - a reset hazard." } },
     { "id": "v_arsnw", "name": "Anti-Replay Sequence Number Window", "kind": "window", "persistent": true, "reset_by": ["e_set_arsnw", "e_create_sa"], "observable": false, "provenance": { "doc": "355.0-B-2", "ref": "§2.4 (‘Sequence Number Window’); 355.1-B-1 §3.3.3.8", "pass": "text", "note": "Fixed positive delta; a frame whose SN falls outside is discarded." } },
     { "id": "v_alarm_flag", "name": "Alarm Flag", "kind": "flag", "persistent": true, "reset_by": ["e_alarm_flag_reset"], "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.4 (FSR bit 4)", "pass": "text", "note": "Persistent until explicit reset. Model as STATE, not output." } },
     { "id": "v_bad_sn_flag", "name": "Bad Sequence Number Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.2 (FSR bit 5)", "pass": "text", "note": "Per-frame, non-persistent." } },
     { "id": "v_bad_mac_flag", "name": "Bad MAC Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.3 (FSR bit 6)", "pass": "text", "note": "Per-frame, non-persistent." } },
     { "id": "v_bad_sa_flag", "name": "Bad SA Flag", "kind": "flag", "persistent": false, "observable": true, "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4 (FSR bit 7)", "pass": "text", "note": "Set when SPI points to a non-Operational SA, or an Operational SA whose key is not Active, or SA verification failed. Per-frame." } },
-    { "id": "v_sa_service_type", "name": "SA Service Type", "kind": "enum", "persistent": true, "observable": false, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.3.2; 355.0-B-2 §2.3", "pass": "text", "note": "Authentication | Encryption | Authenticated Encryption. Guards Set ARSN / Set ARSNW." } }
+    { "id": "v_sa_service_type", "name": "SA Service Type", "kind": "enum", "persistent": true, "observable": false, "provenance": { "doc": "355.1-B-1", "ref": "§3.3.3.5.3.2; 355.0-B-2 §2.3", "pass": "text", "note": "Authentication | Encryption | Authenticated Encryption. Guards Set ARSN / Set ARSNW." } },
+    { "id": "v_frame_type", "name": "Transfer Frame type of the physical channel", "kind": "configuration", "persistent": true, "observable": true, "values": ["TC", "TM", "AOS"], "campaign_constant": true, "provenance": { "doc": "355.0-B-2", "ref": "§3.2.2.1, §3.3.2.1 (ApplySecurity / ProcessSecurity Payload types); §5.1-5.3", "pass": "text", "note": "USLP is also defined by the spec but out of the catalogue scope. Fixed per campaign: the learner never switches it mid-trace (cross-frame behaviour is batch DX, future). Observable on the wire as the Transfer Frame Version Number (TC 00, TM 00 on a different physical channel, AOS 01)." } },
+    { "id": "v_gvcid", "name": "Global Virtual Channel(s) associated with an SA", "kind": "configuration", "persistent": true, "observable": false, "provenance": { "doc": "355.0-B-2", "ref": "§4.2.2.2.1; §5.2 c)", "pass": "text", "note": "One or more GVCIDs per SA in general; exactly one VC per SA on TC (§5.2 c). On TM the SA can cover several multiplexed VCs (132.0-B-3 §6.4.1)." } },
+    {
+      "id": "v_fsr",
+      "name": "Frame Security Report (32-bit OCF Type-2 word)",
+      "kind": "report",
+      "persistent": false,
+      "observable": true,
+      "reset_by": ["e_alarm_flag_reset (bit 4 only)"],
+      "fields": [
+        { "name": "control_word_type", "bits": 1, "fixed_value": "1" },
+        { "name": "fsr_version_number", "bits": 3, "fixed_value": "100" },
+        { "name": "alarm_flag", "bits": 1, "variable": "v_alarm_flag", "persistent": true },
+        { "name": "bad_sn_flag", "bits": 1, "variable": "v_bad_sn_flag", "persistent": false },
+        { "name": "bad_mac_flag", "bits": 1, "variable": "v_bad_mac_flag", "persistent": false },
+        { "name": "bad_sa_flag", "bits": 1, "variable": "v_bad_sa_flag", "persistent": false },
+        { "name": "last_spi", "bits": 16, "variable": "v_spi" },
+        { "name": "arsn_lsb", "bits": 8, "variable": "v_arsn" }
+      ],
+      "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.1-§4.2.2.6; figure 4-1; annex D1.2.1", "pass": "both", "note": "Sampled for each received SDLS-protected frame (§4.2.2.1.3). Reports on TC, AOS or USLP frames received by the Recipient; carried in the OCF of TM, AOS or USLP frames sent by the Recipient (§4.2.2.1.2). The three event flags describe the LAST frame only (not persistent); the Alarm Flag is persistent until Alarm Flag Reset (§4.2.2.4.7)." }
+    }
   ],
 
   "guards": [
@@ -109,10 +133,12 @@
     { "id": "g_key_destruction", "expression": "key_lifecycle == Deactivated", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.4.2; step §3.2.3.4.3.4 d)", "pass": "text" } },
     { "id": "g_key_verification", "expression": "key_lifecycle == Active", "machine": "key_lifecycle", "modal": "shall", "violation_behaviour": null, "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.5.2", "pass": "text" } },
     { "id": "g_key_inventory_none", "expression": "true (no preconditions)", "machine": "key_lifecycle", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.6.2", "pass": "text" } },
-    { "id": "g_mc_none", "expression": "true (no preconditions) — applies to Ping, Log Status, Dump Log, Erase Log, Self-Test, Alarm Flag Reset", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.1.2, §3.4.3.2.2, §3.4.3.3.2, §3.4.3.4.2, §3.4.3.5.2, §3.4.3.6.1", "pass": "text" } },
-    { "id": "g_process_security_sa_operational", "expression": "SA(SPI) in Operational state AND its key in Active state", "machine": "sa_lifecycle", "modal": "shall", "violation_behaviour": "Bad SA Flag set in FSR; frame not processed", "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4.2", "pass": "text" } },
+    { "id": "g_mc_none", "expression": "true (no preconditions) - applies to Ping, Log Status, Dump Log, Erase Log, Self-Test, Alarm Flag Reset", "modal": "is", "violation_behaviour": "n/a", "provenance": { "doc": "355.1-B-1", "ref": "§3.4.3.1.2, §3.4.3.2.2, §3.4.3.3.2, §3.4.3.4.2, §3.4.3.5.2, §3.4.3.6.1", "pass": "text" } },
+    { "id": "g_process_security_sa_operational", "expression": "SA(SPI) in Operational state AND its key in Active state", "machine": "sa_lifecycle", "modal": "shall", "violation_behaviour": "Bad SA Flag set in FSR; frame not processed", "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4.2", "pass": "text", "note": "Stated only through the Bad SA Flag of the FSR, which covers TC, AOS and USLP frames received by the Recipient. 355.0-B-2 defines no SA states, so for TM ProcessSecurity the requirement is not stated: see a_dp_state_check_tm." }, "frame_types_stated": ["TC", "AOS"], "frame_types_unstated": ["TM"] },
     { "id": "g_process_security_arsn_window", "expression": "received ARSN within [current, current + ARSNW]", "modal": "shall", "violation_behaviour": "frame discarded; ARSN/window not updated; Bad Sequence Number Flag set", "provenance": { "doc": "355.0-B-2", "ref": "§2.4; 355.1-B-1 §4.2.2.5.2", "pass": "text" } },
-    { "id": "g_process_security_mac", "expression": "MAC over the received frame is valid", "modal": "shall", "violation_behaviour": "Verification Status = failure, code = MAC verification failure; Bad MAC Flag set; no decryption performed", "provenance": { "doc": "355.0-B-2", "ref": "§3.3.3.2, §3.3.3.3 NOTE 2", "pass": "text" } }
+    { "id": "g_process_security_mac", "expression": "MAC over the received frame is valid", "modal": "shall", "violation_behaviour": "Verification Status = failure, code = MAC verification failure; Bad MAC Flag set; no decryption performed", "provenance": { "doc": "355.0-B-2", "ref": "§3.3.3.2, §3.3.3.3 NOTE 2", "pass": "text" } },
+    { "id": "g_process_security_gvcid", "expression": "the SA referenced by the received SPI is associated with the GVCID the frame arrived on", "modal": "shall", "frame_types": ["TC", "TM", "AOS"], "violation_behaviour": "exception reported to the service user, frame discarded (§4.2.4.3 b); Bad SA Flag set", "provenance": { "doc": "355.0-B-2", "ref": "§4.2.4.3 a), b); 355.1-B-1 §4.2.2.5.4.2 (first bullet)", "pass": "text" } },
+    { "id": "g_apply_security_one_active_sa", "expression": "at most one SA active per GVCID at the sending end; ApplySecurity selects it by GVCID", "modal": "shall", "frame_types": ["TC", "TM", "AOS"], "violation_behaviour": null, "provenance": { "doc": "355.0-B-2", "ref": "§4.2.2.2.2; §4.2.3.2.1", "pass": "text", "note": "Relevant to the Recipient on TM / AOS return link. What ApplySecurity does with no or two active SAs on the GVCID is not stated." } }
   ],
 
   "transitions": [
@@ -182,14 +208,75 @@
     },
     {
       "id": "pdu_protected_frame",
-      "name": "Protected TC/TM/AOS/USLP Transfer Frame (ProcessSecurity input)",
+      "name": "Protected TC Transfer Frame (ProcessSecurity input on TC)",
       "fields": [
         { "name": "transfer_frame_primary_header", "bits": "40 (TC)", "mandatory": true },
         { "name": "security_header", "bits": "SPI + IV + SN + PL, per SA", "mandatory": true, "live_computed": true },
         { "name": "frame_data_field", "bits": "variable", "mandatory": true },
         { "name": "security_trailer_mac", "bits": "per SA MAC length", "mandatory": false, "live_computed": true }
       ],
-      "provenance": { "doc": "355.0-B-2", "ref": "§2.3; §3.3.2", "pass": "text" }
+      "provenance": { "doc": "355.0-B-2", "ref": "§2.3; §3.3.2", "pass": "text" },
+      "frame_type": "TC",
+      "see_also": ["pdu_tm_protected_frame", "pdu_aos_protected_frame"]
+    },
+    {
+      "id": "pdu_tm_protected_frame",
+      "name": "Protected TM Transfer Frame",
+      "frame_type": "TM",
+      "fixed_length": true,
+      "fields": [
+        { "name": "tfvn", "bits": 2, "mandatory": true, "fixed_value": "00" },
+        { "name": "spacecraft_id", "bits": 10, "mandatory": true },
+        { "name": "vcid", "bits": 3, "mandatory": true, "authenticated": "always (mask all ones)" },
+        { "name": "ocf_flag", "bits": 1, "mandatory": true },
+        { "name": "mc_frame_count", "bits": 8, "mandatory": true, "authenticated": "never (mask all zeros)" },
+        { "name": "vc_frame_count", "bits": 8, "mandatory": true },
+        { "name": "frame_data_field_status", "bits": 16, "mandatory": true, "note": "secondary header flag, sync flag, packet order flag, segment length id, first header pointer" },
+        { "name": "secondary_header", "bits": "16-512 (2-64 octets)", "mandatory": false, "note": "outside the default mask (§4.2.2.6.2 j); a mission mask may add it with VC_FSH (§5.1 b, §4.2.2.6.2 NOTE 1); always excluded with MC_FSH (NOTE 2)" },
+        { "name": "security_header", "bits": "SPI + IV + SN + PL, per SA; length managed per VC", "mandatory": true, "live_computed": true },
+        { "name": "frame_data_field", "bits": "fixed length minus all other fields", "mandatory": true },
+        { "name": "security_trailer_mac", "bits": "per SA MAC length", "mandatory": false, "live_computed": true },
+        { "name": "ocf", "bits": 32, "mandatory": false, "authenticated": "never", "note": "carries CLCW or FSR" },
+        { "name": "fecf", "bits": 16, "mandatory": false, "authenticated": "never" }
+      ],
+      "provenance": { "doc": "132.0-B-3", "ref": "§4.1.2 (primary header), §4.1.3, §6.3 (figure 6-1), table 6-1", "pass": "both", "note": "With 355.0-B-2 figure 5-1 and §4.2.2.6.2 d) for the MAC coverage. The frame length is constant per physical channel (§4.1.1.2): there is no length field to mutate." }
+    },
+    {
+      "id": "pdu_aos_protected_frame",
+      "name": "Protected AOS Transfer Frame",
+      "frame_type": "AOS",
+      "fixed_length": true,
+      "fields": [
+        { "name": "tfvn", "bits": 2, "mandatory": true, "fixed_value": "01" },
+        { "name": "spacecraft_id", "bits": 8, "mandatory": true },
+        { "name": "vcid", "bits": 6, "mandatory": true, "authenticated": "always (mask all ones)" },
+        { "name": "vc_frame_count", "bits": 24, "mandatory": true },
+        { "name": "signaling_field", "bits": 8, "mandatory": true, "note": "replay flag (bit 40), VC frame count cycle use flag, 2 spare, VC frame count cycle", "authenticated": "not by the default mask (§4.2.2.6.2 j)" },
+        { "name": "frame_header_error_control", "bits": 16, "mandatory": false, "authenticated": "never (mask all zeros)" },
+        { "name": "insert_zone", "bits": "managed, fixed per physical channel", "mandatory": false, "authenticated": "never (masked out)" },
+        { "name": "security_header", "bits": "SPI + IV + SN + PL, per SA; length managed per VC", "mandatory": true, "live_computed": true },
+        { "name": "frame_data_field", "bits": "fixed length minus all other fields", "mandatory": true },
+        { "name": "security_trailer_mac", "bits": "per SA MAC length", "mandatory": false, "live_computed": true },
+        { "name": "ocf", "bits": 32, "mandatory": false, "authenticated": "never" },
+        { "name": "fecf", "bits": 16, "mandatory": false, "authenticated": "never" }
+      ],
+      "provenance": { "doc": "732.0-B-4", "ref": "§4.1.2 (primary header), §4.1.3 (insert zone), §6.3 (figure 6-1)", "pass": "both", "note": "With 355.0-B-2 figure 5-3 and §4.2.2.6.2 e), g) for the MAC coverage. Constant frame length (§4.1.1.2)." }
+    },
+    {
+      "id": "pdu_fsr",
+      "name": "Frame Security Report",
+      "frame_type": "TM/AOS OCF",
+      "fields": [
+        { "name": "control_word_type", "bits": 1, "fixed_value": "1" },
+        { "name": "fsr_version_number", "bits": 3, "fixed_value": "100" },
+        { "name": "alarm_flag", "bits": 1, "variable": "v_alarm_flag", "persistent": true },
+        { "name": "bad_sn_flag", "bits": 1, "variable": "v_bad_sn_flag", "persistent": false },
+        { "name": "bad_mac_flag", "bits": 1, "variable": "v_bad_mac_flag", "persistent": false },
+        { "name": "bad_sa_flag", "bits": 1, "variable": "v_bad_sa_flag", "persistent": false },
+        { "name": "last_spi", "bits": 16, "variable": "v_spi" },
+        { "name": "arsn_lsb", "bits": 8, "variable": "v_arsn" }
+      ],
+      "provenance": { "doc": "355.1-B-1", "ref": "figure 4-1; §4.2.2.1.4", "pass": "both" }
     }
   ],
 
@@ -198,31 +285,41 @@
     { "id": "c_reserved_spi", "kind": "reserved_identifier", "statement": "SPI values 0 (all zeros) and 65535 (all ones) are reserved and may be used to carry EP Service PDUs.", "affects": ["v_spi"], "provenance": { "doc": "355.1-B-1", "ref": "§4.3.1.2; § (baseline mode, p.5-33)", "pass": "text" } },
     { "id": "c_self_affecting", "kind": "self_affecting_operation", "statement": "To avoid unintentional loss of control of an SA, it is generally good practice to use a different SA from the one being affected by the EP Service Command PDU.", "affects": ["e_stop_sa", "e_delete_sa", "e_expire_sa"], "provenance": { "doc": "355.1-B-1", "ref": "§4.3.1.2 NOTE", "pass": "text", "note": "modal = 'good practice' (not 'shall'). The mapper must still refuse a symbol that targets the carrier SA." } },
     { "id": "c_arsn_drift", "kind": "resource_limit", "statement": "ARSN is initialised at SA activation and incremented per Transfer Frame; a frame outside the sequence-number window is discarded.", "affects": ["v_arsn", "e_process_security"], "provenance": { "doc": "355.0-B-2", "ref": "§2.4; §2.5", "pass": "text", "note": "Reset hazard for active learning: fold Set ARSN into pre()." } },
-    { "id": "c_algorithm_agnostic", "kind": "algorithm_choice", "statement": "SDLS is cryptographic-algorithm agnostic; cipher suites and lengths are managed parameters set at Create SA.", "affects": ["pdu_create_sa_data"], "provenance": { "doc": "355.0-B-2", "ref": "§1.6.3; §2.3", "pass": "text" } }
+    { "id": "c_algorithm_agnostic", "kind": "algorithm_choice", "statement": "SDLS is cryptographic-algorithm agnostic; cipher suites and lengths are managed parameters set at Create SA.", "affects": ["pdu_create_sa_data"], "provenance": { "doc": "355.0-B-2", "ref": "§1.6.3; §2.3", "pass": "text" } },
+    { "id": "c_fixed_frame_length", "kind": "framing", "statement": "TM and AOS Transfer Frames are of constant length per physical channel (set by management); the Frame Data Field shrinks by the Security Header and Trailer lengths.", "affects": ["pdu_tm_protected_frame", "pdu_aos_protected_frame"], "provenance": { "doc": "132.0-B-3", "ref": "§4.1.1.2; §6.3.5.2 b); 732.0-B-4 §4.1.1.2, §6.3.5.2 b)", "pass": "text" } },
+    { "id": "c_tc_one_vc_per_sa", "kind": "binding", "statement": "On TC each SA is associated with exactly one VC; on TM and AOS an SA may cover several VCs.", "affects": ["v_gvcid", "g_process_security_gvcid"], "provenance": { "doc": "355.0-B-2", "ref": "§5.2 c); §4.2.2.2.1; 132.0-B-3 §6.4.1", "pass": "text" } },
+    { "id": "c_mac_mask_per_frame_type", "kind": "authentication_coverage", "statement": "Default authentication mask: VCID always covered; TM Master Channel Frame Count, AOS FHEC and AOS Insert Zone never covered; OCF and FECF are outside the MAC on every frame type.", "affects": ["pdu_tm_protected_frame", "pdu_aos_protected_frame"], "provenance": { "doc": "355.0-B-2", "ref": "§4.2.2.6.2 b), d), e), g), j); figures 5-1, 5-3", "pass": "text" } },
+    { "id": "c_ocf_unprotected", "kind": "transport_protection", "statement": "The VC_OCF and MC_OCF services are not protected by SDLS: the FSR travels unauthenticated.", "affects": ["e_fsr_report", "pdu_fsr"], "provenance": { "doc": "355.0-B-2", "ref": "§5.1 c); §5.3 b); security considerations (OCF spoofing)", "pass": "text" } }
   ],
 
   "ambiguities": [
-    { "id": "a_precondition_violation", "description": "For every SA-management and key-management procedure the spec states 'Preconditions for the Procedure' but does NOT state what the Recipient does when a command arrives with the precondition violated. The step text says 'verify that ...' without an else-branch. Behaviour is implementation-defined — the highest-value thing to learn.", "readings": ["reject with an error and no state change", "silently ignore (no-op)", "apply the transition anyway (guard not enforced)"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.*, §3.3.3.* 'Preconditions' clauses vs step d) 'verify that ...'", "pass": "text" } },
+    { "id": "a_precondition_violation", "description": "For every SA-management and key-management procedure the spec states 'Preconditions for the Procedure' but does NOT state what the Recipient does when a command arrives with the precondition violated. The step text says 'verify that ...' without an else-branch. Behaviour is implementation-defined - the highest-value thing to learn.", "readings": ["reject with an error and no state change", "silently ignore (no-op)", "apply the transition anyway (guard not enforced)"], "provenance": { "doc": "355.1-B-1", "ref": "§3.2.3.*, §3.3.3.* 'Preconditions' clauses vs step d) 'verify that ...'", "pass": "text" } },
     { "id": "a_unknown_pid", "description": "Handling of a syntactically valid EP PDU carrying an undefined Procedure Identification. The TLV rationale says unrecognised messages 'will simply be skipped', but this is stated as a rationale for the format, not as a normative requirement.", "readings": ["skip / ignore the PDU", "reject with a parse error", "log a security event"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.1.2", "pass": "text" } },
     { "id": "a_length_unit", "description": "EP Data Field Length 'shall signal the length ... in bits' and 'shall be octet-aligned'. An implementation that reads/writes the field as a byte count instead of a bit count is non-conformant, but the spec does not say how a Recipient reacts to a length that is internally inconsistent. (This is the 'bits vs bytes' item in the AutoSDLS TODO.)", "readings": ["strict bit-count parse, reject mismatch", "tolerant parse (accept either unit)", "trust the length field over the actual data length"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.2.3.1–2; cross-check targets/space/_common/pdu.py LengthEncoding", "pass": "both" } },
     { "id": "a_service_group_01_10", "description": "SA-management procedures may use Service Group '01' (SAs for Initiator->Recipient traffic) or '10' (Recipient->Initiator traffic). Which the Recipient accepts for a given SPI, and whether it rejects the other, is not fully pinned down.", "readings": ["accept both", "accept only the direction matching the SA's own direction"], "provenance": { "doc": "355.1-B-1", "ref": "§5.3.2.2.2.3.3–4; table 5-1", "pass": "text" } },
-    { "id": "a_pid_collision", "description": "Procedure Identification values are only unique WITHIN a service group (e.g. 0001 = OTAR in KM, = Create SA in SA-mgmt, = Ping in M&C). Dispatch correctness depends entirely on the 2-bit Service Group field being read first.", "readings": [], "provenance": { "doc": "355.1-B-1", "ref": "table 5-1", "pass": "text" } }
+    { "id": "a_pid_collision", "description": "Procedure Identification values are only unique WITHIN a service group (e.g. 0001 = OTAR in KM, = Create SA in SA-mgmt, = Ping in M&C). Dispatch correctness depends entirely on the 2-bit Service Group field being read first.", "readings": [], "provenance": { "doc": "355.1-B-1", "ref": "table 5-1", "pass": "text" } },
+    { "id": "a_dp_state_check_tm", "description": "Whether ProcessSecurity on TM must refuse a frame whose SPI names an SA that is not Operational or whose key is not Active. 355.0-B-2 has no SA states and only requires the SA/GVCID association (§4.2.4.3); the state requirement exists only as the FSR Bad SA Flag (355.1-B-1 §4.2.2.5.4.2), which speaks of TC, AOS and USLP frames. This is the TM half of CVE-2025-46673 (CryptoLib v1.3.1, Crypto_TM_ProcessSecurity).", "readings": ["the Operational/Active requirement applies to every frame type (implied by the SA lifecycle)", "it applies only to frames covered by the FSR (TC, AOS, USLP); TM receive is unconstrained"], "provenance": { "doc": "355.1-B-1", "ref": "§4.2.2.5.4.2 vs 355.0-B-2 §4.2.4.3", "pass": "text" } },
+    { "id": "a_aos_replay_flag", "description": "AOS frames with the Replay Flag set (stored frames played back) get mission-specific SDLS treatment: whether anti-replay applies to them is not specified.", "readings": ["anti-replay applies as for any frame", "anti-replay is bypassed or uses a separate window", "replay frames are not SDLS-processed"], "provenance": { "doc": "732.0-B-4", "ref": "§6.3.2 NOTE 2; §4.1.2.5.2", "pass": "text" } },
+    { "id": "a_fsr_ocf_multiplex", "description": "With COP-1 on the same VC, the FSR alternates with the CLCW in the OCF; the alternation pattern is not specified, so a given return-link frame may not carry the FSR.", "readings": ["strict alternation", "implementation-defined schedule"], "provenance": { "doc": "355.1-B-1", "ref": "annex D1.2.1 b)", "pass": "text" } }
   ],
 
   "gaps": [
     { "kind": "unspecified_violation_behaviour", "description": "All 15 guards g_start_sa, g_stop_sa, g_rekey_sa_unkeyed, g_rekey_sa_key_active, g_expire_sa, g_create_sa, g_delete_sa, g_set_arsn_service_type, g_set_arsnw_service_type, g_otar_master_key, g_key_activation, g_key_deactivation, g_key_destruction, g_key_verification have violation_behaviour = null.", "elements": ["g_start_sa", "g_stop_sa", "g_rekey_sa_unkeyed", "g_rekey_sa_key_active", "g_expire_sa", "g_create_sa", "g_delete_sa", "g_set_arsn_service_type", "g_set_arsnw_service_type", "g_otar_master_key", "g_key_activation", "g_key_deactivation", "g_key_destruction", "g_key_verification"] },
-    { "kind": "missing_source_state", "description": "Set ARSN and Set ARSNW have no stated lifecycle source/target state — only a guard on service type and an effect on a managed variable. Treated as state-local self-loops; arg_source left null.", "elements": ["t_set_arsn", "t_set_arsnw"] },
+    { "kind": "missing_source_state", "description": "Set ARSN and Set ARSNW have no stated lifecycle source/target state - only a guard on service type and an effect on a managed variable. Treated as state-local self-loops; arg_source left null.", "elements": ["t_set_arsn", "t_set_arsnw"] },
     { "kind": "no_outgoing_transition", "description": "key_lifecycle state 'Destroyed' is terminal (no record retained, cannot be used even to decrypt). This is intended monotonicity, not an error, but flagged so a diff does not treat a learned re-entry to Pre-Activation via OTAR-into-a-destroyed-slot as conformant without analysis.", "elements": ["s_destroyed"] },
     { "kind": "unreachable_state", "description": "key_lifecycle 'Suspended' has no procedure and is explicitly unused; 'Compromised' is Initiator-only. Neither is reachable or observable at the Recipient.", "elements": ["s_suspended", "s_compromised"] },
-    { "kind": "unused_event", "description": "e_apply_security is a sending-end function; it is retained only because the harness needs it to mint a valid protected frame for e_process_security. It is not part of the Recipient's learnable input alphabet.", "elements": ["e_apply_security"] },
-    { "kind": "cross_document_conflict", "description": "No hard contradiction found between 355.1-B-1 and 355.0-B-2. The two are complementary (EP procedures vs core data plane). Green Books 350.11-G-1 / 350.5-G-2 are informative and consistent with the Blue Books for the state figures.", "elements": [] }
+    { "kind": "unused_event", "description": "e_apply_security is a sending-end function. On TC it is retained only because the harness needs it to mint a valid protected frame for e_process_security. On TM (and the AOS return link) it is the Recipient's own data-plane function and belongs to the learnable alphabet (updated 2026-10-21).", "elements": ["e_apply_security"] },
+    { "kind": "cross_document_conflict", "description": "No hard contradiction found between 355.1-B-1 and 355.0-B-2. The two are complementary (EP procedures vs core data plane). Green Books 350.11-G-1 / 350.5-G-2 are informative and consistent with the Blue Books for the state figures.", "elements": [] },
+    { "kind": "out_of_scope_composition", "description": "Cross-frame behaviour is not modelled: one SA or counter shared between TC uplink and TM/AOS return link, a frame protected for one frame type delivered as another, and the FSR (about uplink frames) observed on the downlink. v_frame_type is a per-campaign constant; the composition is the future batch DX (catalogue E3).", "elements": ["v_frame_type", "e_fsr_report", "v_gvcid"] }
   ],
 
   "coverage": {
     "states": 10,
-    "events": 33,
+    "events": 35,
     "transitions": 18,
-    "guards": 22,
-    "by_pass": { "artifact_only": 1, "text_only": 20, "both": 30 }
+    "guards": 23,
+    "by_pass": { "artifact_only": 1, "text_only": 20, "both": 30 },
+    "pdus": 7,
+    "frame_types": ["TC", "TM", "AOS"]
   }
 }

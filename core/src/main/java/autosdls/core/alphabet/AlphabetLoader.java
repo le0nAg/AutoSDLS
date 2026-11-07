@@ -28,7 +28,7 @@ import org.yaml.snakeyaml.Yaml;
  */
 public final class AlphabetLoader {
 
-    private static final Pattern BATCH_CODE = Pattern.compile("\\b([A-D]\\d)\\b");
+    private static final Pattern BATCH_CODE = Pattern.compile("\\b([A-DQ]\\d+)\\b");
     private static final Pattern ALPHABET_LETTER = Pattern.compile("Alphabet ([A-D])\\b");
 
     private AlphabetLoader() {}

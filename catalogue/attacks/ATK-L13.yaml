@@ -1,0 +1,20 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L13
+title: frame of one frame type accepted as another (frame-type confusion)
+attacker: A_link
+goal: G-int
+kind: single
+source:
+- threat-model
+status: needs_symbol
+carrier: auth
+batches: []
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+frame_types: [TC, TM, AOS]
+spec_ref:
+- 355.0-B-2 §3.3.2.1 (the ProcessSecurity payload type is that of the channel's frame type)
+nl: An SA bound to a TC VC accepts a TM or AOS frame (or the reverse), or a frame protected for one frame type
+  is accepted when delivered as another. Needs the cross-frame batch DX (alphabet.txt), which drives two frame
+  types in one trace.

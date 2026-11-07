@@ -12,15 +12,19 @@ batches:
 - A0
 - D0
 - D2
+- D6
 initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
   reach the precondition'
 monitors:
 - AM-3.e
 steps:
 - role: env
-  what: frame applied and accepted once
+  what: 'frame applied and its bytes frozen (APPLY_VALID/OK then CAPTURE_FRAME/OK), then delivered and
+    accepted once (PROC_CAPTURED/OK)'
 - role: env
   what: REKEY_SA / STOP_SA / START_SA / EXPIRE_SA answered OK
 - role: atk
-  what: 'the captured bytes replayed: PROC_SAVED/OK'
-nl: A routine lifecycle cycle resets the ARSN without changing the key, so old frames verify again.
+  what: 'the frozen bytes delivered again: PROC_CAPTURED/OK'
+nl: A routine lifecycle cycle resets the ARSN without changing the key, so old frames verify again. The
+  D6 capture pair is the primary encoding (the frozen slot survives the APPLYs a full recovery recipe
+  needs); the saved-slot variant (PROC_SAVED twice with no APPLY in between) is still covered by AM-3.e.

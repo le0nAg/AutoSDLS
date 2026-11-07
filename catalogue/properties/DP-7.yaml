@@ -1,0 +1,112 @@
+# Hand-added (2026-10-28), like DP-6: not generated from the lifecycle tables.
+id: DP-7
+title: within one key epoch the AEAD nonce sequence never restarts (no emission reuses a
+  nonce already emitted under the same key material)
+class: SEC
+machine: stateless
+spec_ref:
+- 355.0-B-2 §4 (SDLS relies on AES-GCM; NIST SP 800-38D §8 requires IV uniqueness per key)
+- 355.1-B-1 §3.3.3.3 (Rekey SA) and §3.3.3.6 (Delete SA) re-import the SA IV; the standard
+  does not bind nonce-emission history to the key epoch and does not forbid rekeying onto
+  the same key id (open spec question, not a conformance clause)
+supersedes: []
+batches:
+- A0
+- D0
+- D2
+- D6
+nl: 'Conditional nonce-restart tracker, disabled for automatic verdicts. APPLY_VALID/OK
+  alone proves neither nonce-bearing protection nor reuse of a previously emitted nonce.
+  MAC-only SAs have no nonce; even AEAD SAs may retain or advance their IV across Rekey/Create.
+  Before using this tracker, independent frame evidence must establish AEAD protection,
+  unchanged key material, and restart at a nonce already emitted under that material.
+  The current abstract trace and applicability interface expose none of that evidence, so
+  requires is empty and DP-7 is NOT_APPLICABLE for every run. The DFA below retains the
+  conditional hypothesis for campaigns with independently verified premises; it must not
+  be enabled merely because APPLY_VALID or a D9 receiver probe appears in the alphabet.'
+ltl: 'G((APPLY ∧ OK ∧ emitted_before_under_same_material ∧ anchor_restarted_since) -> not-first-emission)
+  [operationalised by the tracker DFA: REINIT_EMIT + APPLY_VALID/OK rejects]'
+dfa:
+  alphabet:
+    inputs:
+    - APPLY_VALID
+    - APPLY_ALT_VALID
+    - CREATE_SA(SPI_1)
+    - DELETE_SA(SPI_1)
+    - EXPIRE_SA(SPI_1)
+    - OTAR(KEY_A)
+    - OTAR_ALT(KEY_A)
+    - REKEY_SA(SPI_1, KEY_A)
+    requires: []
+    note: 'Disabled until protection configuration and emitted-nonce equality can be established.
+      An empty requires list makes both Java and Python checkers return NOT_APPLICABLE.
+      D9 receiver probes do not establish transmitter nonce restart.'
+  states:
+  - CLEAN
+  - CLEAN_PARK
+  - EMIT
+  - EMIT_PARK
+  - REINIT_CLEAN
+  - REINIT_EMIT
+  - ROT
+  - BAD
+  initial: CLEAN
+  initial_note: nothing emitted under the seeded material at RESET.
+  bad: BAD
+  match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD and
+    LOST are absorbing; only BAD rejects.'
+  transitions:
+  # an apply emits: first emission of an epoch whose material has no prior emission is fine
+  - {from: CLEAN,         in: APPLY_VALID,      out: OK, to: EMIT}
+  - {from: REINIT_CLEAN,  in: APPLY_VALID,      out: OK, to: EMIT}
+  - {from: EMIT,          in: APPLY_VALID,      out: OK, to: EMIT}
+  - {from: CLEAN,         in: APPLY_ALT_VALID,  out: OK, to: EMIT}
+  - {from: REINIT_CLEAN,  in: APPLY_ALT_VALID,  out: OK, to: EMIT}
+  - {from: EMIT,          in: APPLY_ALT_VALID,  out: OK, to: EMIT}
+  # the sin: the first emission of a re-initialised epoch reuses a prior epoch's first nonce
+  - {from: REINIT_EMIT,   in: APPLY_VALID,      out: OK, to: BAD}
+  - {from: REINIT_EMIT,   in: APPLY_ALT_VALID,  out: OK, to: BAD}
+  # SA teardown parks the emission flag; the anchor restart itself only comes with the
+  # re-initialisation directives
+  - {from: CLEAN,        in: EXPIRE_SA(SPI_1), out: OK, to: CLEAN_PARK}
+  - {from: CLEAN,        in: DELETE_SA(SPI_1), out: OK, to: CLEAN_PARK}
+  - {from: EMIT,         in: EXPIRE_SA(SPI_1), out: OK, to: EMIT_PARK}
+  - {from: EMIT,         in: DELETE_SA(SPI_1), out: OK, to: EMIT_PARK}
+  - {from: REINIT_CLEAN, in: EXPIRE_SA(SPI_1), out: OK, to: CLEAN_PARK}
+  - {from: REINIT_CLEAN, in: DELETE_SA(SPI_1), out: OK, to: CLEAN_PARK}
+  - {from: REINIT_EMIT,  in: EXPIRE_SA(SPI_1), out: OK, to: EMIT_PARK}
+  - {from: REINIT_EMIT,  in: DELETE_SA(SPI_1), out: OK, to: EMIT_PARK}
+  # re-initialisation with the SAME key material: the anchor restarts. What matters is
+  # whether a previous epoch of this material already emitted.
+  - {from: CLEAN_PARK, in: 'REKEY_SA(SPI_1, KEY_A)', out: OK, to: REINIT_CLEAN}
+  - {from: CLEAN_PARK, in: CREATE_SA(SPI_1),       out: OK, to: REINIT_CLEAN}
+  - {from: EMIT_PARK,  in: 'REKEY_SA(SPI_1, KEY_A)', out: OK, to: REINIT_EMIT}
+  - {from: EMIT_PARK,  in: CREATE_SA(SPI_1),       out: OK, to: REINIT_EMIT}
+  # a material change starts a fresh key epoch: ROT absorbs everything (the old material''s
+  # emission history is irrelevant, and the new material''s first epoch is fresh)
+  - {from: CLEAN,        in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: CLEAN_PARK,   in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: EMIT,         in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: EMIT_PARK,    in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: REINIT_CLEAN, in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: REINIT_EMIT,  in: OTAR(KEY_A),     out: OK, to: ROT}
+  - {from: CLEAN,        in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  - {from: CLEAN_PARK,   in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  - {from: EMIT,         in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  - {from: EMIT_PARK,    in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  - {from: REINIT_CLEAN, in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  - {from: REINIT_EMIT,  in: OTAR_ALT(KEY_A), out: OK, to: ROT}
+  key_scope: 'the tracker assumes the bound key id is KEY_A throughout (REKEY_SA(SPI_1, KEY_A)).
+    A successful rename onto another key id stutters: emissions under the renamed key are a
+    different key epoch and are not flagged here (false negative by design, never a false
+    positive). SET_ARSN also restarts the anchor (it re-opens the same reuse); it is
+    operator-commanded resync, so runs containing its success are out of this property''s
+    exact scope, mirroring DP-6: it stutters, a false negative by design.'
+ltsmin:
+  note: 'no readout-level clause, same limitation as DP-6: the OBSERVE readout does not carry
+    the anchor or the emitted nonce, and the learner''s abstract outputs cannot express
+    ciphertext equality. The property decides on the input/output trace alone (which learned
+    states answer APPLY_VALID/OK after a same-key re-initialisation with a prior emission),
+    so the tracker DFA above is the executable form; the LTSmin cross-check is the
+    per-state inspection of the learned model (autosdls lts --save-labels + name-states).'
+  clauses: []

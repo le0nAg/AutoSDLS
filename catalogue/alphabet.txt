@@ -177,7 +177,8 @@ ALPHABET D - DATA PLANE: ApplySecurity / ProcessSecurity   (CCSDS 355.0-B-2 §3.
 ================================================================================
 
 --- Batch D0 : apply then process -------------------------------------------
-APPLY_VALID                    # harness helper: mint a valid protected TC frame on SPI_1
+APPLY_VALID                    # harness helper: mint a valid protected frame on SPI_1 (TC, or the
+                               #  campaign frame type: see FRAME TYPE below)
                                #  (the frame the PROC_* symbols mutate; SDLS is stateful,
                                #   fresh IV/ARSN per frame, so there is no static replayable
                                #   "valid frame" - the mapper captures real bytes)
@@ -319,3 +320,290 @@ PROC_BAD_PAD). New outputs of these batches: BAD_FECF (-12), FRAME_TOO_LONG
 (-29/-30); -41 joins MALFORMED. The answer is the SUT's status; a crash is
 NO_RESPONSE. These are exploration operations; no additional property verdicts
 are defined for them yet.
+
+
+D6 - immutable data-frame capture and distinct rotation material
+  CAPTURE_FRAME      Copy the ordinary saved frame to an independent slot; NO_FRAME if empty.
+  PROC_CAPTURED      Deliver that slot unchanged; subsequent applies do not overwrite it.
+  OTAR_ALT(KEY_A)    Upload deterministic material distinct from OTAR(KEY_A); no implicit activation.
+  RESET clears the capture. CryptoLib uses 32 bytes of 0xA6 versus ordinary OTAR's 0x5A.
+  Q03 is a dedicated batch combining the lifecycle, PING, data-plane and D6 symbols used by
+  catalogue/questions.md. Other adapters must implement this contract before advertising D6.
+
+
+D8 - per-key data plane: the mapper protects each frame itself (added 2026-11-04)
+Derivation rule (fixed 2026-11-04, before any D8 run; implementation and byte-level pinning in
+adapters/cryptolib/harness/main.c's header + dp_mac.c): a SUT-minted frame always carries the
+MAC of whatever key the SA names at mint time, so PROC_VALID can only confirm the SUT's own
+current binding and can never show which key id the receiver honours after a rekey or a
+rotation. D8 splits that question out: the mapper builds the valid frame (fresh SN, the
+SUT's own frame layout) and computes the MAC itself, under the CURRENT ring material of the
+named key id. The key ID is the symbol's only variable; primitive and bytes are the
+mapper's, never the SUT's (deliberately not the build_otar cryptography_if precedent).
+  PROC_VALID_KEY_A   MAC under key 128's current material (KEY_A).
+  PROC_VALID_KEY_B   MAC under key 132's current material (KEY_B).
+Controls: pre-rotation, PROC_VALID_KEY_A on the Operational SA must answer OK (rules out
+mapper AAD/FECF bugs). The material follows the ring (OTAR / OTAR_ALT / DESTROY), so the
+old-material dimension stays with D6's CAPTURE_FRAME / PROC_CAPTURED pair; D8 answers the
+key-id dimension (akid vs ekid after Rekey). TC only for now: a TM mint needs the TM AAD
+rule and is future work. Other adapters advertise the pair once their harness can MAC a
+frame itself under a chosen key id; the SUT's status is the answer, a crash is NO_RESPONSE.
+Learn with A0 (+ D0) so the lifecycle reaches every key binding state. Exploration batch:
+no additional property verdicts defined yet.
+
+
+D9 - AEAD DATA PLANE (added 2026-11-06, exploration; rule fixed before any run)
+Campaign parameter AUTOSDLS_DP=aead. Derivation rule: each symbol takes the frame
+PROC_VALID would deliver on an AEAD SA and mutates exactly one AEAD-specific
+property; every other field, the tag included where not named, stays as minted.
+The receiver's IV-window bookkeeping is synced to the delivered frame for the
+symbols whose contract is freshness (PROC_VALID, the D8 pair, PROC_IV_CHANGED)
+and left untouched for the replay probes, so each verdict isolates the property
+the symbol's name carries.
+  PROC_CT_BITFLIP      one ciphertext-body bit flipped, tag intact: the
+                       malleability probe. Refusal expected (the tag covers the
+                       ciphertext); OK = a bit-flipped command body accepted.
+  PROC_IV_CHANGED      IV bytes changed, tag and fields intact: the IV-integrity
+                       probe. Refusal expected (the IV is authenticated, as AAD
+                       and/or as the AEAD nonce); OK = IV tamper accepted.
+  PROC_IV_REUSED       a second, distinct frame minted under the same key and
+                       the same IV as the last accepted one (valid tag of its
+                       own): the nonce-reuse probe. Refusal expected (window or
+                       replay); OK = nonce-reuse acceptance, the catastrophic
+                       AEAD class (two ciphertexts under one key/IV pair).
+Answers are the SUT's status; a crash is NO_RESPONSE. These three properties
+hold by AEAD construction, so OK on any of them is a finding regardless of how
+the SUT words its status codes. Learn with A0 (+ D0) as with D8; the aead model
+answers the same data-plane properties on the encrypted half of the service
+space. Other adapters advertise D9 once their harness can mint AEAD frames
+itself (the D8 precedent).
+
+
+E0 / E1 - malformed EP fields (derivation rule fixed 2026-10-21 in
+adapters/cryptolib/harness/main.c, from the EP PDU layout alone, 355.1-B-1
+§5.3.2: header (1) | EP Data Field Length (2) | data (D bytes)). Subjects: every
+B0 directive, REKEY_SA (the SA directive with a parameter beyond the SPI;
+START_SA's PDU is already mutated by A3) and PING (the data-less M&C layout).
+Each symbol takes the subject's valid PDU and mutates exactly the field it
+names; the carrier frame stays valid (MAC, ARSN, FECF recomputed).
+
+E0 (length field vs delivered data; data unchanged; field in the SUT's unit):
+  <S>_LEN_ZERO     field = 0.                          [needs D > 0]
+  <S>_LEN_SHORT    field = D - 1 bytes.                [needs D > 0]
+  <S>_LEN_LONG     field = D + 1 bytes.
+  <S>_LEN_MAX      field = 0xFFFF, the field's maximum.
+  S in OTAR(KEY_A), ACTIVATE_KEY(KEY_A), DEACTIVATE_KEY(KEY_A),
+  DESTROY_KEY(KEY_A), REKEY_SA(SPI_1, KEY_A), PING. OTAR has no _LEN_SHORT
+  (OTAR_BADTLV of B1 is that mutation); PING has only _LEN_LONG and _LEN_MAX.
+
+E1 (entry count of the key-id list, length field consistent):
+  <S>_LIST_EMPTY   no key id.
+  <S>_LIST_FULL    the key id repeated as often as the EP carrier frame holds
+                   (max frame size minus carrier headers, SN, MAC, trailer).
+  S in ACTIVATE_KEY(KEY_A), DEACTIVATE_KEY(KEY_A), DESTROY_KEY(KEY_A).
+
+The answer is the SUT's status; a crash is NO_RESPONSE. Exploration symbols, no
+property verdicts yet. Learn them together with the batches that reach their
+subjects' states (e.g. B0,B1,E0,E1). Other adapters advertise the subset their
+SUT's handlers can receive (PROTOCOL.md §2).
+
+
+================================================================================
+FRAME TYPE (campaign parameter, added 2026-10-21)
+================================================================================
+The data-plane symbols (D0..D3, D6) name what is done to a frame, not which frame
+type carries it. The frame type is fixed per campaign by a harness policy env,
+like AUTOSDLS_RESET / AUTOSDLS_PROFILE:
+
+  AUTOSDLS_FRAME=tc|tm|aos     default tc (every run so far)
+
+One learned model = one frame type. Re-running D0/D1 with tm or aos re-evaluates
+DP-0..DP-4 and ATK-L01..L05 on that receive/apply path with no new symbol (this
+is what reaches the TM/AOS half of CVE-2025-46673). A harness that cannot build
+the requested frame type answers HELLO normally but advertises no data-plane
+symbol in CAPS. Spec basis: spec-ir v_frame_type, pdu_tm_protected_frame,
+pdu_aos_protected_frame (132.0-B-3 §6.3, 732.0-B-4 §6.3, 355.0-B-2 §5).
+
+Role. On TM the on-board side only applies security; TM ProcessSecurity is the
+ground function (spec-ir role_by_frame_type). An adapter for an on-board engine
+offers APPLY_* on tm; PROC_* on tm need an SUT that also implements the ground
+end (CryptoLib does: Crypto_TM_ProcessSecurity). AOS can carry either direction.
+
+================================================================================
+DATA-PLANE PROTECTION (campaign parameter, added 2026-11-06)
+================================================================================
+The data-plane symbols name what is done to a frame, not how the SA protects it.
+The protection shape is fixed per campaign by a harness policy env, like
+AUTOSDLS_FRAME:
+
+  AUTOSDLS_DP=mac|aead          default mac (every run so far)
+
+mac = an authentication-only SA (MAC over the frame prefix, keyed through the
+authentication key id); aead = an authenticated-encryption SA (cipher + tag,
+keyed through the encryption key id, IV carried in the security header). One
+learned model = one protection shape. Re-running a data-plane campaign with the
+other shape re-asks the same questions on the other half of the SA service
+space (355.1-B-1 §3.2.3.2 est/ast service declarations; 355.0-B-2 §3.2/§3.3).
+A harness whose SUT offers no AEAD cipher suite answers HELLO normally and
+advertises no aead mode (the FRAME TYPE precedent).
+
+Per-shape meaning of the existing symbols (unchanged under mac):
+  APPLY_VALID / APPLY_TX_VALID   mint under the SA's declared shape.
+  PROC_BAD_MAC                   the trailer-field tamper: a MAC byte under mac,
+                                 an AEAD tag byte under aead. Refusal expected
+                                 in both shapes (355.0-B-2 §3.3: a tag failure
+                                 reports as MAC verification failure); OK under
+                                 aead is a forged-frame acceptance candidate.
+  PROC_REPLAYED_SN and the D2 SN probes   only where the SA declares a sequence
+                                 number field. An AEAD SA may rely on the IV
+                                 window alone (355.0-B-2 §3.3.3); such a shape
+                                 advertises the D9 IV family instead.
+  PROC_BAD_PAD                   only where the SA declares a pad field (neither
+                                 default shape does).
+  PROC_TRUNCATED                 shorter than the declared headers + trailer of
+                                 the shape (an AEAD trailer includes the tag).
+  D8 PROC_VALID_KEY_A / KEY_B    the mapper protects the frame itself, MAC under
+                                 mac or cipher + tag under aead, under the named
+                                 key id's current material. The question (which
+                                 key id the receiver honours after a Rekey) is
+                                 shape-independent.
+
+Per-type meaning of the existing symbols (unchanged on tc):
+  APPLY_VALID / APPLY_TX_VALID  frame of the campaign's type, fixed managed length
+                                on tm/aos (no length field).
+  PROC_TRUNCATED                shorter than primary header + security header +
+                                trailer of that type (TM 6 B header, AOS 6 or 8 B).
+  PROC_BAD_PAD                  unchanged; only where the SA declares a pad field.
+  D4/D5 length-field symbols    tc only: TM and AOS frames have no frame-length
+  (PROC_FL_*, APPLY_FL_*)       field (c_fixed_frame_length). Not offered on tm/aos;
+                                the fixed-length counterparts are D7's PROC_LEN_*.
+  PROC_BAD_FECF / PROC_NO_FECF  apply to tm/aos when the channel has an FECF.
+  PROC_BAD_MAPID                tc only (segment header).
+
+================================================================================
+D7 - TM / AOS FRAME FIELDS (added 2026-10-21, exploration)
+================================================================================
+Derivation rule (fixed 2026-10-21, before any D7 run, from the TM/AOS frame
+layouts alone: spec-ir pdu_tm_protected_frame / pdu_aos_protected_frame and the
+default authentication mask c_mac_mask_per_frame_type). One symbol per field
+that exists on TM or AOS but not on TC and that either (a) the receiver must
+check, or (b) sits at a MAC-coverage boundary; plus the fixed managed length and
+the SA/GVCID binding (g_process_security_gvcid). Each symbol takes the frame
+PROC_VALID would deliver and mutates exactly the field it names:
+  - field outside the MAC under the default mask (355.0-B-2 §4.2.2.6.2 j: every
+    header field except the VCID, so the TM data-field-status flags, MC frame
+    count, AOS signaling field / Replay Flag, plus the OCF, FECF, AOS FHEC and
+    insert zone): mutate, recompute nothing but the FECF (unless the FECF is the
+    field). A link attacker can do the same to a captured frame;
+  - field inside the MAC (the VCID, and any field the SA's mission mask adds):
+    mint the frame with the mutation already in place (ApplySecurity on the
+    mutated plaintext, or the harness MACs it with the SA's own key where
+    ApplySecurity refuses); if neither is possible the symbol is not offered.
+  The adapter states which mask its SA uses; a symbol whose field the mask
+  covers is minted, not mutated.
+Expected answers follow the spec: outside-MAC fields that the receiver does not
+check must still give OK (the data is intact); a field the receiver checks must
+be refused. Exploration symbols, no property verdicts.
+
+TM and AOS:
+  PROC_LEN_MANAGED_MINUS_1  frame one octet shorter than the managed fixed length.
+  PROC_LEN_MANAGED_PLUS_1   frame one octet longer than the managed fixed length.
+  PROC_VCID_UNMANAGED       VCID of a VC with no managed parameters / no SA.
+  PROC_SPI_OTHER_GVCID      frame on GVCID_1 carrying the SPI of an Operational SA
+                            bound to GVCID_2, MAC valid for that SA. Needs a second
+                            VC and SA (SPI_2 on GVCID_2). 355.0-B-2 §4.2.4.3 a).
+  PROC_BAD_OCF              one OCF bit flipped. Outside the MAC: OK expected.
+TM only:
+  PROC_MCFC_CHANGED         Master Channel Frame Count changed. Masked out of the
+                            MAC (355.0-B-2 §4.2.2.6.2 d): OK expected.
+  PROC_SECHDR_FLAG_FLIP     secondary header flag contradicts the managed presence.
+AOS only:
+  PROC_BAD_FHEC             Frame Header Error Control flipped, not recomputed.
+  PROC_IZ_CHANGED           insert zone content changed. Masked out: OK expected.
+  PROC_REPLAY_FLAG_SN       Replay Flag set on a frame at an already-accepted
+                            sequence number (a_aos_replay_flag: does the flag
+                            bypass anti-replay?).
+
+New outputs of D7 (CryptoLib codes for reference; other adapters map their own):
+  BAD_FECF  <- -12 (INVALID_FECF), -79 (INVALID_FHECF)
+  MALFORMED <- -45, -49 (frame too short for TM/AOS), -75, -76 (length underflow),
+               -77, -78, -88, -89 (frame length vs managed max), -80, -81 (TM
+               secondary header), -84, -85 (AOS insert zone / frame length),
+               -86, -87 (frame size exceeds spec limit)
+  ERROR     <- -46, -50 (TC enum used for a TM/AOS config): a harness
+               misconfiguration; list them under the adapter's `fatal:` codes.
+
+================================================================================
+ALPHABET M - MALFORMED / RARE EP SURFACE   (added 2026-10-19; rule fixed before any run)
+   Every EP command PDU is H + D: H the 3-byte header (SG/PID byte + 16-bit length),
+   D the data field (16-bit target SPI + directive body B). A symbol builds the VALID
+   directive, then breaks exactly one layout-named thing. Whether a defect is visible
+   is gated on the alphabet containing its trigger - the Wang&Huang symbol-gating
+   question, asked systematically. Projections only: never union M with B or D.
+   Batch M of alphabet-d45.yaml; learn with batches A0,M.
+================================================================================
+
+--- Batch M-L / M-T : length-field lie, truncation --------------------------
+REKEY_SA_TRUNC(SPI_1)          # after-SPI cut; length field keeps claiming the body
+CREATE_SA_TRUNC(SPI_1)
+SET_ARSN_TRUNC(SPI_1)
+STOP_SA_TRUNC(SPI_1)           # header-only: STOP's data field is the SPI alone
+REKEY_SA_ZEROLEN(SPI_1)        # length 0, no data at all
+CREATE_SA_ZEROLEN(SPI_1)
+DELETE_SA_ZEROLEN(SPI_1)
+REKEY_SA_LENMISMATCH(SPI_1)    # length claims twice the data present
+CREATE_SA_LENMISMATCH(SPI_1)
+ACTIVATE_KEY_TRUNC(KEY_A)      # key-mgmt header-only; length still claims the key id
+OTAR_ZEROLEN(KEY_A)
+
+--- Batch M-P : PID / service-group confusion --------------------------------
+EP_WRONG_SG_REKEY(SPI_1)       # Rekey SA's valid data under the M&C service group
+EP_WRONG_SG_OTAR(KEY_A)        # OTAR's valid data under the SA-mgmt service group
+EP_UNDEFINED_PID_KM(KEY_A)     # unassigned PID in the key-mgmt group
+
+--- Batch M-X : Create-SA managed-parameter surgery (fig 5-16) ---------------
+CREATE_SA_CUT_LAST(SPI_1)      # drop the final TLV (arsn_window), header honest
+CREATE_SA_ABM_LEN_LIE(SPI_1)   # ABM 16-bit length prefix claims twice its bytes
+CREATE_SA_CS_LEN_LIE(SPI_1)    # cipher-suite TLV length +1: parser desync
+CREATE_SA_MACLEN_ZERO(SPI_1)   # mac_field_len 0 with both services declared on
+CREATE_SA_IVLEN_MAX(SPI_1)     # iv_field_len 63 (largest 6-bit value), IV TLV 12 B
+CREATE_SA_NOABM(SPI_1)         # ABM present but empty (16-bit length 0)
+CREATE_SA_WITH_ARSN(SPI_1)     # explicit 8-byte ARSN where the default carries none
+
+--- Batch M-V : rare but valid ----------------------------------------------
+REKEY_SA_SPLIT(SPI_1,KEY_A,KEY_B)  # different auth and enc key ids (5.3.4 carries both)
+SET_ARSNW(SPI_1,ARSNW_TWO)     # window 2 (A5 documented ARSNW_ONE / ARSNW_MAX)
+SET_ARSN(SPI_1,ARSN_ONE)       # explicit ARSN value 1
+
+# M bindings beyond BINDINGS above: ARSN_ONE = u64 1, ARSNW_TWO = u64 2.
+# Expected answers: L/T/P land in MALFORMED; an X symbol the SUT accepts (OK) is an
+# accepted-configuration candidate, to be followed by REKEY+START and the data plane.
+
+================================================================================
+FSR OBSERVATION (added 2026-10-21)
+================================================================================
+The FSR (355.1-B-1 §4.2.2, spec-ir v_fsr) is read through OBSERVE, never as an
+input (PROTOCOL.md: OBSERVE does not perturb). Standard field names, so every
+adapter that can read it reports the same thing:
+  fsr_alarm      bit 4, persistent until ALARM_RESET
+  fsr_bad_sn     bit 5, last processed frame only
+  fsr_bad_mac    bit 6, last processed frame only
+  fsr_bad_sa     bit 7, last processed frame only
+  fsr_last_spi   bits 8-23
+  fsr_arsn_lsb   bits 24-31
+The FSR describes frames the Recipient RECEIVED (TC, AOS, USLP), and is carried
+on the return link (TM/AOS OCF). On a tc campaign it is read after each PROC_*;
+on a tm campaign it is not defined for TM receive (a_dp_state_check_tm). The
+existing ALARM_SET output stays as is.
+
+================================================================================
+DX - CROSS-FRAME BATCH (future, recorded 2026-10-21, no symbols yet)
+================================================================================
+Needs a harness that drives two frame types in one trace. Bug classes to cover:
+  1. frame-type confusion: an SA bound to a TC VC accepts a TM/AOS frame (or the
+     reverse); a frame protected for one type delivered as another.
+  2. shared counters: TM/AOS ApplySecurity advancing or resetting state the TC
+     receive path uses (ARSN/IV), or a frame replayed across paths.
+  3. FSR across directions: TC receive failures reflected in the FSR of the next
+     TM/AOS frame sent (alarm, bad MAC/SN/SA, last SPI).
+Spec-ir gap: out_of_scope_composition. Catalogue: properties.md E3.

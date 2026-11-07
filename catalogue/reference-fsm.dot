@@ -39,7 +39,7 @@ digraph reference_sdls {
     "Active"         -> "Deactivated"    [label="DEACTIVATE_KEY / OK", tooltip="355.1-B-1 §3.2.3.3"];
     "Deactivated"    -> "Destroyed"      [label="DESTROY_KEY / OK",    tooltip="355.1-B-1 §3.2.3.4"];
     "Active"         -> "Active"         [label="KEY_VERIFY / verified", style=dashed, color=gray50, tooltip="355.1-B-1 §3.2.3.5 (self-loop; state readout)"];
-    // "Destroyed" is terminal — no record retained (355.1-B-1 §3.2.3.4.1).
+    // "Destroyed" is terminal - no record retained (355.1-B-1 §3.2.3.4.1).
     // "Suspended" / "Compromised" are defined-but-unused and omitted from the model.
   }
 
@@ -49,5 +49,20 @@ digraph reference_sdls {
     "Alarm clear" -> "Alarm clear" [label="PING|LOG_STATUS|DUMP_LOG|ERASE_LOG|SELF_TEST / OK", style=dashed, color=gray50, tooltip="355.1-B-1 §3.4.3.1-5 (no preconditions; state-local)"];
     "Alarm set"   -> "Alarm clear" [label="ALARM_RESET / OK", tooltip="355.1-B-1 §3.4.3.6"];
     "Alarm clear" -> "Alarm set"   [label="(a bad frame at ProcessSecurity)", style=dashed, color=gray50, tooltip="355.1-B-1 §4.2.2.4 (Alarm Flag persists until reset)"];
+  }
+
+  /* ================= data_plane (355.0-B-2 §4.2.3-4.2.4; frame type per campaign) ============ */
+  // One model per frame type (AUTOSDLS_FRAME=tc|tm|aos). Self-loops on one state: the outcome
+  // depends on the sa_lifecycle / key_lifecycle state of the SA the SPI names. [TC,TM,AOS] = the
+  // frame types an edge is stated for; TM receive has no stated SA-state guard (a_dp_state_check_tm).
+  subgraph cluster_dp {
+    label="Data plane (frame type per campaign)";  color=gray70;
+    __dp_start [shape=none, label=""];
+    __dp_start -> "Ready";
+    "Ready" -> "Ready" [label="PROC_VALID / OK\n[SA Operational, key Active, GVCID bound,\nARSN in window, MAC valid] [TC,TM,AOS]", tooltip="355.0-B-2 §4.2.4; 355.1-B-1 §4.2.2.5"];
+    "Ready" -> "Ready" [label="PROC_VALID / !OK [SA not Operational] [TC,AOS]\nPROC_WRONG_KEYSTATE / !OK [TC,AOS]", tooltip="355.1-B-1 §4.2.2.5.4.2 (not stated for TM)"];
+    "Ready" -> "Ready" [label="PROC_BAD_MAC / AUTH_FAILED\nPROC_*SN* / ANTIREPLAY_FAIL\nPROC_BAD_SPI, PROC_SPI_OTHER_GVCID / !OK [TC,TM,AOS]", tooltip="355.0-B-2 §2.4, §4.2.4.2-4.2.4.3; FSR flags on TC, AOS"];
+    "Ready" -> "Ready" [label="PROC_BAD_OCF / OK [TM,AOS]\nPROC_MCFC_CHANGED / OK [TM]\nPROC_IZ_CHANGED / OK [AOS]", style=dashed, color=gray50, tooltip="355.0-B-2 §4.2.2.6.2 (fields outside the MAC, default mask)"];
+    "Ready" -> "Ready" [label="APPLY_VALID / OK\n[one SA active on the GVCID] [TC,TM,AOS]", tooltip="355.0-B-2 §4.2.2.2.2, §4.2.3.2"];
   }
 }

@@ -34,6 +34,11 @@ VIOLATED        SA-G5.r
         trace: REKEY_SA(SPI_1, KEY_A)/OK · CREATE_SA(SPI_1)/OK
       witness Operational --CREATE_SA(SPI_1)/OK-> BAD
         trace: REKEY_SA(SPI_1, KEY_A)/OK · START_SA(SPI_1)/OK · CREATE_SA(SPI_1)/OK
+VIOLATED        SA-G7
+      witness Null --SET_ARSN(SPI_1)/OK-> BAD
+        trace: DELETE_SA(SPI_1)/OK · SET_ARSN(SPI_1)/OK
+      witness Null --SET_ARSNW(SPI_1)/OK-> BAD
+        trace: DELETE_SA(SPI_1)/OK · SET_ARSNW(SPI_1)/OK
 VIOLATED        SA-G5.e
       witness Keyed~ --DELETE_SA(SPI_1)/OK-> BAD   [success specified only in the target; SA-G6.r holds]
         trace: REKEY_SA(SPI_1, KEY_A)/OK · CREATE_SA(SPI_1)/OK · DELETE_SA(SPI_1)/OK
@@ -46,9 +51,13 @@ NOT_APPLICABLE  DP-1
 NOT_APPLICABLE  DP-2
 NOT_APPLICABLE  DP-3
 NOT_APPLICABLE  DP-4
+NOT_APPLICABLE  DP-6
+NOT_APPLICABLE  DP-7
+NOT_APPLICABLE  DP-8
 NOT_APPLICABLE  EP-1.r
 NOT_APPLICABLE  EP-2.r
 NOT_APPLICABLE  EP-3.r
+NOT_APPLICABLE  EP-4
 NOT_APPLICABLE  KEY-G10.r
 NOT_APPLICABLE  KEY-G8.r
 NOT_APPLICABLE  KEY-G9.r
@@ -63,4 +72,4 @@ NOT_APPLICABLE  KEY-G10.e
 NOT_APPLICABLE  KEY-G8.e
 NOT_APPLICABLE  KEY-G9.e
 
-5 violated, 8 hold, 21 not applicable
+6 violated, 8 hold, 25 not applicable

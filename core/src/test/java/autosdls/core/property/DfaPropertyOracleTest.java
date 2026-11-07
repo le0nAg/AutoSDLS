@@ -32,7 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 class DfaPropertyOracleTest {
 
     static final Map<String, String> INIT = Map.of("sa_lifecycle", "Unkeyed", "key_lifecycle", "Active");
-    static final Set<String> EXPECTED = Set.of("SA-G1.r", "SA-G3.r", "SA-G4.r", "SA-G5.r", "SA-G5.e");
+    static final Set<String> EXPECTED = Set.of("SA-G1.r", "SA-G3.r", "SA-G4.r", "SA-G5.r", "SA-G5.e", "SA-G7");
 
     @TempDir
     Path tmp;
@@ -91,7 +91,7 @@ class DfaPropertyOracleTest {
         // Every .r is a one-step no-op: found on the very first hypothesis.
         assertEquals(1, ((Map<String, Object>) disproved.get("SA-G5.r")).get("hypothesis_states"));
         assertTrue(((Number) bbc.get("replay_queries")).longValue() > 0);
-        assertEquals(21, ((List<?>) bbc.get("not_applicable")).size());
+        assertEquals(25, ((List<?>) bbc.get("not_applicable")).size());
         System.out.println("[bbc] " + bbc);
     }
 
@@ -144,7 +144,7 @@ class DfaPropertyOracleTest {
     @SuppressWarnings("unchecked")
     void spuriousWitnessesRefineTheHypothesis() throws Exception {
         // Mutant: REKEY_SA on a Keyed SA is rejected. The first hypothesis (one state, REKEY/OK)
-        // still has the SA-G3.r witness REKEY·REKEY, the SUT disagrees — a hypothesis counterexample.
+        // still has the SA-G3.r witness REKEY·REKEY, the SUT disagrees - a hypothesis counterexample.
         CompactMealy<String, String> sut = ModelIO.relabelInputs(gateA0(), gateA0().getInputAlphabet(), s -> s);
         String rekey = "REKEY_SA(SPI_1, KEY_A)";
         Integer keyed = sut.getSuccessor(sut.getInitialState(), rekey);

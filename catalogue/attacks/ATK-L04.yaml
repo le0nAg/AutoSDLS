@@ -19,3 +19,8 @@ monitors:
 - DP-4
 nl: A frame addressed to an SA that is not Operational, or whose key is not Active, is accepted (SA selection
   without state validation, the CVE-2025-46673 class).
+frame_types: [TC, TM, AOS]   # re-run per frame type (AUTOSDLS_FRAME), same monitors
+frame_note: 'CVE-2025-46673 covers two receive paths. The TC one has the SA-state check since CryptoLib
+  v1.3.1 (PR 286); TM and AOS (Crypto_TM_ProcessSecurity / Crypto_AOS_ProcessSecurity) got it in v1.3.2 (PR
+  306), so the v1.3.1 finding needs an AUTOSDLS_FRAME=tm|aos campaign. On TM the monitor DP-4 is SEC, not
+  BOTH (spec-ir a_dp_state_check_tm).'

@@ -16,3 +16,4 @@ initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); 
 monitors:
 - DP-2
 nl: A frame carrying the last accepted sequence number (the attacker holds one by capture) is accepted.
+frame_types: [TC, TM, AOS]   # re-run per frame type (AUTOSDLS_FRAME), same monitors

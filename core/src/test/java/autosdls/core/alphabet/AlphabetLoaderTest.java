@@ -14,7 +14,7 @@ class AlphabetLoaderTest {
     @Test
     void yamlAlphabet() throws Exception {
         LearnAlphabet a = AlphabetLoader.load(Repo.root().resolve("catalogue/alphabet.yaml"));
-        assertEquals(42 + 51 + 11 + 6, a.inputs().size()); // 42 of A0–C + the boundary batches A4 (32), A5 (4), B2 (15) + D0 (9), D1 (2)
+        assertEquals(42 + 51 + 11 + 6 + 3 + 2 + 3, a.inputs().size()); // Includes D6 capture/rotation, D8 key probes and D9 AEAD probes.
         assertTrue(a.outputs().contains("OK"));
         assertTrue(a.outputs().contains("BAD_KEY"));
         assertTrue(a.outputs().contains("NO_RESPONSE"), "core-emitted outputs are implicit");
@@ -44,7 +44,7 @@ class AlphabetLoaderTest {
     @Test
     void jsonAlphabetKeepsProvenanceAndBatches() throws Exception {
         LearnAlphabet a = AlphabetLoader.load(Repo.root().resolve("catalogue/alphabet.json"));
-        assertEquals(8 + 44 + 6, a.inputs().size());
+        assertEquals(8 + 44 + 6 + 3, a.inputs().size());
         assertEquals(8, a.select(List.of("A0")).inputs().size());
         assertEquals(a.select(List.of("0")).inputs(), a.select(List.of("A0")).inputs());
         assertTrue(a.batches().containsKey("D"));
@@ -62,6 +62,10 @@ class AlphabetLoaderTest {
                 yaml.select(List.of("D2")).inputs());
         assertEquals(List.of("APPLY_TX_VALID"), yaml.select(List.of("D3")).inputs());
         assertEquals(yaml.select(List.of("D2", "D3")).inputs(), json.select(List.of("D2", "D3")).inputs());
+        assertEquals(yaml.select(List.of("D6")).inputs(), json.select(List.of("D6")).inputs());
+        assertEquals(yaml.select(List.of("Q03")).inputs(), json.select(List.of("Q03")).inputs());
+        assertTrue(yaml.select(List.of("Q03")).inputs().containsAll(
+                List.of("CAPTURE_FRAME", "PROC_CAPTURED", "OTAR_ALT(KEY_A)", "PING")));
         assertTrue(yaml.outputs().contains("NO_FRAME"));
         assertTrue(json.outputs().contains("NO_FRAME"));
     }

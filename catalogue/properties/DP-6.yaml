@@ -1,0 +1,47 @@
+# Hand-added (2026-10-26), like SA-G7/EP-4: not generated from the lifecycle tables.
+id: DP-6
+title: a captured frame is not accepted twice
+class: SEC
+machine: stateless
+spec_ref:
+- 355.0-B-2 §2.4 (anti-replay: a frame is accepted at most once per key epoch)
+- 355.1-B-1 §3.3.3.3 (Rekey SA) and §3.3.3.6 (Delete SA) re-import the ARSN/IV; the standard
+  does not forbid rekeying onto the same key id, and it does not say the receiver must keep
+  per-key acceptance memory across the reset (open spec question, not a conformance clause)
+supersedes: []
+batches:
+- A0
+- D0
+- D2
+- D6
+nl: 'CAPTURE_FRAME freezes bytes for later delivery. Only successful PROC_CAPTURED proves
+  those bytes were accepted by the receiver. A second successful delivery of the same capture
+  is a replay, including across SA re-initialisation. ApplySecurity does not consume a frame.
+  OTAR success does not prove material changed: repeated uploads can install identical bytes.
+  First delivery is never flagged here. Q03/AM-6 separately checks rejection after a verified
+  distinct-material rotation. Capturing again resets this tracker, conservatively discarding
+  earlier acceptance evidence even if the harness copied the same bytes.'
+ltl: 'Between successful CAPTURE_FRAME operations, at most one PROC_CAPTURED may return OK.'
+dfa:
+  alphabet:
+    inputs:
+    - CAPTURE_FRAME
+    - PROC_CAPTURED
+    requires:
+    - CAPTURE_FRAME
+    - PROC_CAPTURED
+    note: 'Other inputs stutter; NO_RESPONSE/REFUSED enter LOST. Neither frame generation nor
+      lifecycle or key commands prove that the receiver accepted the captured bytes.'
+  states: [EMPTY, FRESH, CONSUMED, BAD]
+  initial: EMPTY
+  initial_note: RESET clears the capture slot.
+  bad: BAD
+  transitions:
+  - {from: EMPTY, in: CAPTURE_FRAME, out: OK, to: FRESH}
+  - {from: FRESH, in: CAPTURE_FRAME, out: OK, to: FRESH}
+  - {from: CONSUMED, in: CAPTURE_FRAME, out: OK, to: FRESH}
+  - {from: FRESH, in: PROC_CAPTURED, out: OK, to: CONSUMED}
+  - {from: CONSUMED, in: PROC_CAPTURED, out: OK, to: BAD}
+ltsmin:
+  note: Capture acceptance history is not exposed by the SA readout.
+  clauses: []

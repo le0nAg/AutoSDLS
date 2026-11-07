@@ -17,3 +17,4 @@ monitors:
 - DP-1
 nl: A captured frame with one MAC byte flipped is accepted by ProcessSecurity, or processed further than
   the MAC check (any answer other than AUTH_FAILED on an Operational SA).
+frame_types: [TC, TM, AOS]   # re-run per frame type (AUTOSDLS_FRAME), same monitors

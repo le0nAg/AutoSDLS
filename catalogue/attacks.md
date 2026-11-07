@@ -74,6 +74,22 @@ A_link. `check-attacks.py --carrier clear` applies the override in
 | `NOT_OBSERVED` | no witness under `random-wp` / `random-walk` | never "absent": random testing gives no completeness bound |
 | `NOT_CERTIFIED` | the Wp suite exceeded the campaign budget | as `NOT_OBSERVED`, plus the stabilised state count |
 | `NOT_APPLICABLE` | the SUT's CAPS lack every `requires` input of the attack's monitors | none. Never a silent pass |
+| `MODEL_ONLY` | a high path in the learned model (inputs restricted to `atk`/`env`) that no confirmed finding replayed | "candidate"; replay it before calling it an attack |
+
+A monitor violation is not an attack unless its `BAD` step is a high output (clause 2). A witness
+whose last step is a rejection with the wrong error code (e.g. `PROC_BAD_MAC/ERROR` where
+`AUTH_FAILED` is specified) is a conformance finding: the frame was still rejected. It is reported
+under the property, and the attack verdict comes from a separate search of the model for paths
+whose `BAD` step answers `OK` (or, for an `.e` tracker, the effect it records). The property
+checker keeps one shortest witness per monitor edge, so a wrong-code witness can hide an
+acceptance path behind the same `!AUTH_FAILED` edge. The search avoids that by matching the
+observed output, not the edge.
+
+An `.e` witness also needs a cause. Its `BAD` step must depend on the prefix: dropping some
+earlier step must change the final output on the model. A command that fails in every state
+(e.g. a key directive that always answers `ERROR`) trips the tracker's "required success failed"
+edge without anything in the witness causing it. Such a witness is `no_attacker_effect` and does
+not count.
 
 Wp's bound is not chosen in advance. It is measured: random-wp rounds with growing budgets run
 until the hypothesis size n is stable for two rounds, then a single `wpmethod` round runs with
@@ -110,3 +126,13 @@ incomplete.
 
 - A **private target** is run with the same catalogue. Its results live under
   `Data/private/`, never under `catalogue/` or `learned-automata/`.
+
+
+## Operational questions
+
+[Recipient-side questions](questions.md) maps Q01–Q10 to existing checks and remaining gaps.
+Q03 is ATK-C05 / AM-6: a strict complete rotation with distinct material, an immutable capture,
+and successful new-key traffic before the old-frame probe. `scripts/question_scenarios.py`
+records finite scenario outcomes separately from learned-model verdicts, including failed
+prerequisites and unsupported probes. Its bounded Q10 workload is a recovery experiment,
+not an absence proof or a claim of permanent denial of service.

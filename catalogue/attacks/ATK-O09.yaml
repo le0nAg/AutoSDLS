@@ -1,0 +1,26 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O09
+title: SA rebuilt after Delete SA never authenticates again
+attacker: A_op
+goal: G-avail
+kind: single
+source:
+- spec
+status: ready
+carrier: auth
+batches:
+- A0
+- D0
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition (a live SA via REKEY/START makes the loss visible before the decommission)'
+monitors:
+- AM-7.e
+nl: 'The operator decommissions and rebuilds an SA with directives that all answer OK
+  (STOP/EXPIRE \xB7 DELETE \xB7 CREATE \xB7 REKEY onto an Active key \xB7 START). The rebuilt
+  Operational SA then rejects every fresh frame forever: Delete SA leaves the SA''s Authentication
+  Key ID pointing at an unusable key id, and Rekey SA — which per 355.1-B-1 \xA73.3.2.3 e carries
+  the Authentication Key ID — never rewrites it. No SA-management directive can restore a working
+  authentication key association (proven on the learned model over the SA + data-plane alphabet);
+  only RESET (re-init) clears it, so within that service the SA is unusable (G-avail). Same root
+  cause, disclosure facet: a rekey intended to rotate the authentication key leaves the old key in
+  place.'

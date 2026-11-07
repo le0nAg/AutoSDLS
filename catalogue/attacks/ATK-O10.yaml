@@ -1,0 +1,24 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-O10
+title: frame accepted under an SA not bound to its GVCID
+attacker: A_op
+goal: G-key
+kind: single
+source:
+- spec
+status: needs_monitor
+carrier: auth
+batches:
+- A0
+- D0
+- D7
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+frame_types: [TC, TM, AOS]
+spec_ref:
+- 355.0-B-2 §4.2.4.3 a), b)
+nl: A frame on GVCID_1 carrying the SPI of an Operational SA bound to GVCID_2, with a valid MAC for that SA,
+  is accepted (PROC_SPI_OTHER_GVCID/OK). Candidate property SEC10 (properties.md). Static reading of CryptoLib
+  28bb2be finds no SA/GVCID comparison after the SPI lookup on TM and AOS. Needs SPI_2 on GVCID_2 in the
+  harness and a monitor.

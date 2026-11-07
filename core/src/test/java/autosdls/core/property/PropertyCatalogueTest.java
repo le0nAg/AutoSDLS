@@ -22,10 +22,10 @@ class PropertyCatalogueTest {
     }
 
     @Test
-    void loadsTwentyTwoPropertiesAsThirtyFourMonitors() throws Exception {
+    void loadsTwentySevenPropertiesAsThirtyNineMonitors() throws Exception {
         List<PropertySpec> all = catalogue();
-        assertEquals(34, all.size());
-        assertEquals(22, all.stream().map(PropertySpec::propertyId).distinct().count());
+        assertEquals(39, all.size());
+        assertEquals(27, all.stream().map(PropertySpec::propertyId).distinct().count());
         assertEquals(12, all.stream().filter(PropertySpec::isEffectVariant).count());
     }
 
@@ -93,7 +93,7 @@ class PropertyCatalogueTest {
             else lastR = i;
         }
         assertTrue(lastR < firstE);
-        assertEquals(34, ordered.size());
+        assertEquals(39, ordered.size());
     }
 
     @Test

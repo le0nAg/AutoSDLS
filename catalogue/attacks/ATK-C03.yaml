@@ -13,15 +13,18 @@ batches:
 - B0
 - D0
 - D2
+- D6
 initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
   reach the precondition'
 monitors:
 - AM-4.e
 steps:
 - role: env
-  what: frame applied under KEY_A
+  what: 'frame applied under KEY_A and its bytes frozen (APPLY_VALID/OK then CAPTURE_FRAME/OK)'
 - role: env
-  what: DEACTIVATE_KEY / DESTROY_KEY / OTAR of KEY_A answered OK
+  what: DEACTIVATE_KEY / DESTROY_KEY / OTAR / OTAR_ALT of KEY_A answered OK
 - role: atk
-  what: 'the captured frame delivered: PROC_SAVED/OK'
+  what: 'the frozen frame delivered: PROC_CAPTURED/OK'
 nl: A frame minted under a key that has since been deactivated, destroyed or replaced is still accepted.
+  The D6 capture pair is the primary encoding (the frozen slot survives APPLYs); the saved-slot variant
+  (PROC_SAVED after the key event) is still covered by AM-4.e.

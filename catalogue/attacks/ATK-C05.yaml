@@ -1,0 +1,21 @@
+id: ATK-C05
+title: old captured traffic accepted after a complete usable key rotation
+attacker: A_link
+goal: G-key
+kind: chain
+source: [threat-model]
+status: ready
+carrier: auth
+batches: [Q03]
+initial_state: 'SA Unkeyed, KEY_A Active; provision deterministic baseline material before capturing. Adapter must implement D6 with different OTAR/OTAR_ALT material.'
+monitors: [AM-6]
+steps:
+- role: env
+  what: provision baseline material, activate/rekey/start, confirm valid traffic, apply and capture a frame
+- role: atk
+  what: optionally deliver the captured frame once before rotation (Q03a); otherwise withhold it (Q03b)
+- role: env
+  what: stop/expire/deactivate, upload distinct material, activate/reset counter/rekey/start, apply and accept fresh new-key traffic
+- role: atk
+  what: deliver the unchanged captured frame after rotation
+nl: 'Successful old-frame processing after usable rotation violates key separation. Failed setup or new-traffic control is inconclusive. AM-6 tracks a strict scenario; lack of a counterexample does not establish that its final probe was exercised.'

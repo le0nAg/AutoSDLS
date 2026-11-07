@@ -1,10 +1,12 @@
-# Learning alphabet — the plain form the core loads by default.
+# Learning alphabet - the plain form the core loads by default.
 # The provenance-rich form (spec refs, IR elements, confidence) is alphabet.json; both load into
-# the same structure. Symbols here are batches A0–A3, B0/B1, C0/C1, D0/D1 of alphabet.txt plus
-# the shared output alphabet, and the D2–D5 data-plane extensions. Superset of alphabet.yaml
-# (which stays the r1–r3 record): adds the D4/D5 malformed-frame symbols and the BAD_FECF /
+# the same structure. Symbols here are batches A0-A3, B0/B1, C0/C1, D0/D1 of alphabet.txt plus
+# the shared output alphabet, and the D2-D5 data-plane extensions. Superset of alphabet.yaml
+# (which stays the r1-r3 record): adds the D4/D5 malformed-frame symbols and the BAD_FECF /
 # FRAME_TOO_LONG outputs their answers need, so an adapter whose table emits them (cryptolib)
-# validates against this file (AdapterDescriptor.validateAgainst).
+# validates against this file (AdapterDescriptor.validateAgainst), and the E0/E1 malformed
+# EP-field symbols (2026-10-21), the D7 TM/AOS frame-field symbols (2026-10-21), and the M
+# malformed/rare EP-surface symbols (2026-10-19).
 #
 # `--batches` selects the union of the named batches; with no selection every input is used.
 # An adapter only ever receives the symbols it declares in CAPS (PROTOCOL.md §2): a symbol an
@@ -15,7 +17,7 @@
 # PROC_BAD_PAD (no pad field on an authentication-only SA).
 
 inputs:
-  # A0 — SA lifecycle, valid
+  # A0 - SA lifecycle, valid
   - CREATE_SA(SPI_1)
   - REKEY_SA(SPI_1, KEY_A)
   - START_SA(SPI_1)
@@ -24,7 +26,7 @@ inputs:
   - DELETE_SA(SPI_1)
   - SET_ARSN(SPI_1)
   - SET_ARSNW(SPI_1)
-  # A1 — parameter / cross-machine guard violations
+  # A1 - parameter / cross-machine guard violations
   - REKEY_SA(SPI_1, KEY_B)
   - REKEY_SA(SPI_1, KEY_UNKNOWN)
   - CREATE_SA(SPI_UNBOUND)
@@ -32,12 +34,12 @@ inputs:
   - STOP_SA(SPI_CTRL)
   - DELETE_SA(SPI_CTRL)
   - EXPIRE_SA(SPI_CTRL)
-  # A2 — integrity & anti-replay of the carrier frame
+  # A2 - integrity & anti-replay of the carrier frame
   - START_SA_BADMAC(SPI_1)
   - REKEY_SA_BADMAC(SPI_1, KEY_A)
   - START_SA_STALEARSN(SPI_1)
   - START_SA_FUTUREARSN(SPI_1)
-  # A3 — malformed & boundary. The length-unit probe (ambiguity a_length_unit) is relative:
+  # A3 - malformed & boundary. The length-unit probe (ambiguity a_length_unit) is relative:
   # _LENBYTES is the mutant for a bits-native implementation (CryptoLib), _LENBITS for a
   # bytes-native one; each adapter implements the one that is a mutation for it.
   - START_SA_TRUNC(SPI_1)
@@ -47,27 +49,27 @@ inputs:
   - START_SA_ZEROLEN(SPI_1)
   - EP_UNDEFINED_PID(SPI_1)
   - EP_WRONG_SG(SPI_1)
-  # B0 — key lifecycle, valid
+  # B0 - key lifecycle, valid
   - OTAR(KEY_A)
   - ACTIVATE_KEY(KEY_A)
   - DEACTIVATE_KEY(KEY_A)
   - DESTROY_KEY(KEY_A)
-  # B1 — key management, parameter / integrity variants
+  # B1 - key management, parameter / integrity variants
   - ACTIVATE_KEY(KEY_UNKNOWN)
   - DEACTIVATE_KEY(KEY_UNKNOWN)
   - OTAR_BADMAC(KEY_A)
   - OTAR_BADTLV(KEY_A)
-  # C0 — monitoring & control
+  # C0 - monitoring & control
   - PING
   - LOG_STATUS
   - DUMP_LOG
   - ERASE_LOG
   - SELF_TEST
   - ALARM_RESET
-  # C1 — M&C under adverse conditions
+  # C1 - M&C under adverse conditions
   - PING_BADMAC
   - EP_UNDEFINED_PID_MC
-  # A4 — SPI boundaries (notes/improvements.md §1a): every A0 operation at the value edges of the
+  # A4 - SPI boundaries (notes/improvements.md §1a): every A0 operation at the value edges of the
   # SPI. SPI_MIN = 0 and SPI_MAX16 = 65535 are the values 355.1-B-1 §4.3.1.2 reserves for the EP
   # carrier; SPI_MAX = the implementation's last table index, SPI_OOB = the first index past it
   # (the off-by-one probe; SPI_UNBOUND of A1 is the far-out value). An adapter refuses / leaves out
@@ -105,7 +107,7 @@ inputs:
   - DELETE_SA(SPI_MAX16)
   - SET_ARSN(SPI_MAX16)
   - SET_ARSNW(SPI_MAX16)
-  # A5 — ARSN / anti-replay window value boundaries on SPI_1. SET_ARSN(SPI_1) / SET_ARSNW(SPI_1)
+  # A5 - ARSN / anti-replay window value boundaries on SPI_1. SET_ARSN(SPI_1) / SET_ARSNW(SPI_1)
   # of A0 carry the zero value; these carry the counter wrap value (all ones over the SA's ARSN
   # length) and the window edges (1, the 8-bit maximum). START_SA_EDGEARSN is the A2 carrier
   # probe at the last sequence number INSIDE the window (STALEARSN = below, FUTUREARSN = window+1).
@@ -113,7 +115,7 @@ inputs:
   - SET_ARSNW(SPI_1, ARSNW_ONE)
   - SET_ARSNW(SPI_1, ARSNW_MAX)
   - START_SA_EDGEARSN(SPI_1)
-  # B2 — key-id boundaries: the last master-range id (OTAR / key management must refuse it,
+  # B2 - key-id boundaries: the last master-range id (OTAR / key management must refuse it,
   # 355.1-B-1 §5.4.2 uploads session keys), the last id of the key ring, and the first id past
   # the ring (off-by-one; KEY_UNKNOWN of B1 is the far-out value).
   - OTAR(KEY_MASTER_MAX)
@@ -131,7 +133,7 @@ inputs:
   - DEACTIVATE_KEY(KEY_RING_OOB)
   - DESTROY_KEY(KEY_RING_OOB)
   - REKEY_SA(SPI_1, KEY_RING_OOB)
-  # D0 — data plane, apply then process (CCSDS 355.0-B-2 §3.2 / §3.3). APPLY_VALID mints a valid
+  # D0 - data plane, apply then process (CCSDS 355.0-B-2 §3.2 / §3.3). APPLY_VALID mints a valid
   # protected frame on SPI_1 with the SUT's own ApplySecurity; every PROC_* feeds ProcessSecurity a
   # frame on SPI_1 mutated per the symbol. The plane is stateful (the accepted ARSN advances), so
   # the sequence-number probes are minted from the SUT's current counter at step time.
@@ -144,19 +146,37 @@ inputs:
   - PROC_SN_OUT_OF_WINDOW
   - PROC_BAD_PAD
   - PROC_TRUNCATED
-  # D1 — deeper anti-replay / cross-machine
+  # D1 - deeper anti-replay / cross-machine
   - PROC_FUTURE_SN
   - PROC_WRONG_KEYSTATE
 
-  # D2 — exact saved-frame replay and receive-counter boundaries
+  # D2 - exact saved-frame replay and receive-counter boundaries
   - PROC_SAVED
   - PROC_SN_WINDOW_EDGE
   - PROC_SN_ZERO
   - PROC_SN_MAX
   - PROC_SN_PREVIOUS
-  # D3 — ApplySecurity with a separate, persistent transmitter counter
+  # D3 - ApplySecurity with a separate, persistent transmitter counter
   - APPLY_TX_VALID
-  # D4 — malformed received frames: one named property of the valid frame mutated (derivation
+
+  # D6 - immutable capture and explicitly different OTAR material (Q03).
+  - CAPTURE_FRAME
+  - PROC_CAPTURED
+  - OTAR_ALT(KEY_A)
+  # D8 - the mapper's own mint: one symbol per named key id, the MAC computed by the harness
+  # under that key's current ring material (rule dated 2026-11-04 in the cryptolib harness
+  # header; TC only for now). Shows which key id the receiver really honours after a rekey or
+  # rotation, which a SUT-minted frame can never show.
+  - PROC_VALID_KEY_A
+  - PROC_VALID_KEY_B
+  # D9 - the AEAD data plane (rule dated 2026-11-06 in catalogue/alphabet.txt "D9"; campaign
+  # parameter AUTOSDLS_DP=aead, TC only). One mutated AEAD property of the frame PROC_VALID
+  # would deliver: ciphertext malleability, IV integrity, nonce reuse. Refusal expected on all
+  # three; OK on any is a finding.
+  - PROC_CT_BITFLIP
+  - PROC_IV_CHANGED
+  - PROC_IV_REUSED
+  # D4 - malformed received frames: one named property of the valid frame mutated (derivation
   # rule fixed 2026-10-11 in adapters/cryptolib/harness/main.c's header, from the TC frame layout
   # alone). The last three need a channel with an FECF / segment header (AUTOSDLS_PROFILE=afl on
   # the cryptolib harness) and are CAPS-dropped elsewhere.
@@ -169,7 +189,7 @@ inputs:
   - PROC_BAD_FECF
   - PROC_NO_FECF
   - PROC_BAD_MAPID
-  # D5 — malformed transmit inputs: one named property of the valid ApplySecurity plaintext
+  # D5 - malformed transmit inputs: one named property of the valid ApplySecurity plaintext
   # mutated, plus the one bound the transmit side adds (input + security overhead = max frame + 1).
   - APPLY_FL_ZERO
   - APPLY_FL_SHORT
@@ -178,6 +198,82 @@ inputs:
   - APPLY_LEN_MIN_MINUS_1
   - APPLY_HDR_ONLY
   - APPLY_OVERSIZE
+  # E0 - malformed EP length field: the valid PDU of a B0 directive, REKEY_SA or PING with its
+  # EP Data Field Length set to 0 / one byte short / one byte long / 0xFFFF, data unchanged.
+  # E1 - entry count of the key-id list (Activation / Deactivation / Destruction): no entry, or
+  # as many copies of the key id as the EP carrier frame holds. Derivation rule fixed 2026-10-21
+  # in adapters/cryptolib/harness/main.c's header, from the EP PDU layout alone (355.1-B-1
+  # §5.3.2). Exploration symbols: no property verdict yet. Learn them with the batches that
+  # reach their subject's states (e.g. B0,B1,E0,E1).
+  - OTAR_LEN_ZERO(KEY_A)
+  - OTAR_LEN_LONG(KEY_A)
+  - OTAR_LEN_MAX(KEY_A)
+  - ACTIVATE_KEY_LEN_ZERO(KEY_A)
+  - ACTIVATE_KEY_LEN_SHORT(KEY_A)
+  - ACTIVATE_KEY_LEN_LONG(KEY_A)
+  - ACTIVATE_KEY_LEN_MAX(KEY_A)
+  - DEACTIVATE_KEY_LEN_ZERO(KEY_A)
+  - DEACTIVATE_KEY_LEN_SHORT(KEY_A)
+  - DEACTIVATE_KEY_LEN_LONG(KEY_A)
+  - DEACTIVATE_KEY_LEN_MAX(KEY_A)
+  - DESTROY_KEY_LEN_ZERO(KEY_A)
+  - DESTROY_KEY_LEN_SHORT(KEY_A)
+  - DESTROY_KEY_LEN_LONG(KEY_A)
+  - DESTROY_KEY_LEN_MAX(KEY_A)
+  - REKEY_SA_LEN_ZERO(SPI_1, KEY_A)
+  - REKEY_SA_LEN_SHORT(SPI_1, KEY_A)
+  - REKEY_SA_LEN_LONG(SPI_1, KEY_A)
+  - REKEY_SA_LEN_MAX(SPI_1, KEY_A)
+  - PING_LEN_LONG
+  - PING_LEN_MAX
+  - ACTIVATE_KEY_LIST_EMPTY(KEY_A)
+  - ACTIVATE_KEY_LIST_FULL(KEY_A)
+  - DEACTIVATE_KEY_LIST_EMPTY(KEY_A)
+  - DEACTIVATE_KEY_LIST_FULL(KEY_A)
+  - DESTROY_KEY_LIST_EMPTY(KEY_A)
+  - DESTROY_KEY_LIST_FULL(KEY_A)
+  # D7 - TM / AOS frame fields (2026-10-21): one field that exists on TM or AOS but not on TC,
+  # mutated on the frame PROC_VALID would deliver; derivation rule in alphabet.txt "D7", from the
+  # spec-ir TM/AOS frame layouts alone. Offered only on AUTOSDLS_FRAME=tm|aos campaigns (the
+  # TM-only / AOS-only ones on that type only; PROC_SPI_OTHER_GVCID needs SPI_2 on GVCID_2).
+  # Exploration symbols: no property verdict yet. Answers fit BAD_FECF / MALFORMED / OK.
+  - PROC_LEN_MANAGED_MINUS_1
+  - PROC_LEN_MANAGED_PLUS_1
+  - PROC_VCID_UNMANAGED
+  - PROC_SPI_OTHER_GVCID
+  - PROC_BAD_OCF
+  - PROC_MCFC_CHANGED
+  - PROC_SECHDR_FLAG_FLIP
+  - PROC_BAD_FHEC
+  - PROC_IZ_CHANGED
+  - PROC_REPLAY_FLAG_SN
+
+  # M - malformed / rare EP surface (2026-10-19, alphabet.txt ALPHABET M): one layout-named
+  # break per EP directive. Projections only: learn with A0,M, never union M with B or D.
+  - REKEY_SA_TRUNC(SPI_1)
+  - CREATE_SA_TRUNC(SPI_1)
+  - SET_ARSN_TRUNC(SPI_1)
+  - STOP_SA_TRUNC(SPI_1)
+  - REKEY_SA_ZEROLEN(SPI_1)
+  - CREATE_SA_ZEROLEN(SPI_1)
+  - DELETE_SA_ZEROLEN(SPI_1)
+  - REKEY_SA_LENMISMATCH(SPI_1)
+  - CREATE_SA_LENMISMATCH(SPI_1)
+  - ACTIVATE_KEY_TRUNC(KEY_A)
+  - OTAR_ZEROLEN(KEY_A)
+  - EP_WRONG_SG_REKEY(SPI_1)
+  - EP_WRONG_SG_OTAR(KEY_A)
+  - EP_UNDEFINED_PID_KM(KEY_A)
+  - CREATE_SA_CUT_LAST(SPI_1)
+  - CREATE_SA_ABM_LEN_LIE(SPI_1)
+  - CREATE_SA_CS_LEN_LIE(SPI_1)
+  - CREATE_SA_MACLEN_ZERO(SPI_1)
+  - CREATE_SA_IVLEN_MAX(SPI_1)
+  - CREATE_SA_NOABM(SPI_1)
+  - CREATE_SA_WITH_ARSN(SPI_1)
+  - REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)
+  - SET_ARSNW(SPI_1, ARSNW_TWO)
+  - SET_ARSN(SPI_1, ARSN_ONE)
 
 # Shared output vocabulary (CryptoLib int32 status + FSR). NO_RESPONSE and REFUSED are
 # always present: the core emits them itself (PROTOCOL.md §2).
@@ -203,7 +299,7 @@ outputs:
   - ARSNW_TOO_LONG
   - ERROR
 
-# Specified state names (CCSDS 355.1-B-1 fig 2-2) — used to label learned states from OBSERVE
+# Specified state names (CCSDS 355.1-B-1 fig 2-2) - used to label learned states from OBSERVE
 # readouts, never as inputs.
 states:
   - Null (No SA)
@@ -367,7 +463,7 @@ batches:
   D1:
   - PROC_FUTURE_SN
   - PROC_WRONG_KEYSTATE
-  # Everything instantiated so far (A0–A3, B, C): the "full space" run. No D, no A4/A5/B2.
+  # Everything instantiated so far (A0-A3, B, C): the "full space" run. No D, no A4/A5/B2.
   full:
     - CREATE_SA(SPI_1)
     - REKEY_SA(SPI_1, KEY_A)
@@ -440,3 +536,118 @@ batches:
   - APPLY_LEN_MIN_MINUS_1
   - APPLY_HDR_ONLY
   - APPLY_OVERSIZE
+
+  D6:
+    - CAPTURE_FRAME
+    - PROC_CAPTURED
+    - OTAR_ALT(KEY_A)
+
+  # 2026-10-27: DP-6 recipe core, a named subset of existing symbols (no new ones): A0 + D6c
+  # expresses capture/consume/re-init/re-deliver and the OTAR_ALT rotation control, without the
+  # D2 ARSN-boundary movers whose counter arithmetic makes the full rr row's true model 370+
+  # states (wp-pilot stab-1, 2026-10-27). Used by matrix row dataplane-dp6.
+  D6c:
+    - APPLY_VALID
+    - CAPTURE_FRAME
+    - PROC_CAPTURED
+    - OTAR_ALT(KEY_A)
+
+  # 2026-11-04: per-key data plane, the mapper's own mint (rule dated in the cryptolib harness
+  # header). Learn with A0 (+ D0) so the lifecycle reaches every key binding state.
+  D8:
+    - PROC_VALID_KEY_A
+    - PROC_VALID_KEY_B
+
+  # 2026-11-06: the AEAD data plane (catalogue/alphabet.txt "D9"; campaign parameter
+  # AUTOSDLS_DP=aead on the cryptolib harness, which then drops the SN family from CAPS:
+  # an AEAD SA declares no sequence number). Learn with A0 (+ D0); the D8 pair answers under
+  # GCM in the same run.
+  D9:
+    - PROC_CT_BITFLIP
+    - PROC_IV_CHANGED
+    - PROC_IV_REUSED
+
+  Q03:
+    - PING
+    - DEACTIVATE_KEY(KEY_A)
+    - OTAR(KEY_A)
+    - ACTIVATE_KEY(KEY_A)
+    - REKEY_SA(SPI_1, KEY_A)
+    - START_SA(SPI_1)
+    - PROC_VALID
+    - APPLY_VALID
+    - CAPTURE_FRAME
+    - PROC_CAPTURED
+    - STOP_SA(SPI_1)
+    - EXPIRE_SA(SPI_1)
+    - OTAR_ALT(KEY_A)
+    - SET_ARSN(SPI_1)
+
+  E0:
+    - OTAR_LEN_ZERO(KEY_A)
+    - OTAR_LEN_LONG(KEY_A)
+    - OTAR_LEN_MAX(KEY_A)
+    - ACTIVATE_KEY_LEN_ZERO(KEY_A)
+    - ACTIVATE_KEY_LEN_SHORT(KEY_A)
+    - ACTIVATE_KEY_LEN_LONG(KEY_A)
+    - ACTIVATE_KEY_LEN_MAX(KEY_A)
+    - DEACTIVATE_KEY_LEN_ZERO(KEY_A)
+    - DEACTIVATE_KEY_LEN_SHORT(KEY_A)
+    - DEACTIVATE_KEY_LEN_LONG(KEY_A)
+    - DEACTIVATE_KEY_LEN_MAX(KEY_A)
+    - DESTROY_KEY_LEN_ZERO(KEY_A)
+    - DESTROY_KEY_LEN_SHORT(KEY_A)
+    - DESTROY_KEY_LEN_LONG(KEY_A)
+    - DESTROY_KEY_LEN_MAX(KEY_A)
+    - REKEY_SA_LEN_ZERO(SPI_1, KEY_A)
+    - REKEY_SA_LEN_SHORT(SPI_1, KEY_A)
+    - REKEY_SA_LEN_LONG(SPI_1, KEY_A)
+    - REKEY_SA_LEN_MAX(SPI_1, KEY_A)
+    - PING_LEN_LONG
+    - PING_LEN_MAX
+
+  E1:
+    - ACTIVATE_KEY_LIST_EMPTY(KEY_A)
+    - ACTIVATE_KEY_LIST_FULL(KEY_A)
+    - DEACTIVATE_KEY_LIST_EMPTY(KEY_A)
+    - DEACTIVATE_KEY_LIST_FULL(KEY_A)
+    - DESTROY_KEY_LIST_EMPTY(KEY_A)
+    - DESTROY_KEY_LIST_FULL(KEY_A)
+
+  D7:
+    - PROC_LEN_MANAGED_MINUS_1
+    - PROC_LEN_MANAGED_PLUS_1
+    - PROC_VCID_UNMANAGED
+    - PROC_SPI_OTHER_GVCID
+    - PROC_BAD_OCF
+    - PROC_MCFC_CHANGED
+    - PROC_SECHDR_FLAG_FLIP
+    - PROC_BAD_FHEC
+    - PROC_IZ_CHANGED
+    - PROC_REPLAY_FLAG_SN
+
+  M:
+    - REKEY_SA_TRUNC(SPI_1)
+    - CREATE_SA_TRUNC(SPI_1)
+    - SET_ARSN_TRUNC(SPI_1)
+    - STOP_SA_TRUNC(SPI_1)
+    - REKEY_SA_ZEROLEN(SPI_1)
+    - CREATE_SA_ZEROLEN(SPI_1)
+    - DELETE_SA_ZEROLEN(SPI_1)
+    - REKEY_SA_LENMISMATCH(SPI_1)
+    - CREATE_SA_LENMISMATCH(SPI_1)
+    - ACTIVATE_KEY_TRUNC(KEY_A)
+    - OTAR_ZEROLEN(KEY_A)
+    - EP_WRONG_SG_REKEY(SPI_1)
+    - EP_WRONG_SG_OTAR(KEY_A)
+    - EP_UNDEFINED_PID_KM(KEY_A)
+    - CREATE_SA_CUT_LAST(SPI_1)
+    - CREATE_SA_ABM_LEN_LIE(SPI_1)
+    - CREATE_SA_CS_LEN_LIE(SPI_1)
+    - CREATE_SA_MACLEN_ZERO(SPI_1)
+    - CREATE_SA_IVLEN_MAX(SPI_1)
+    - CREATE_SA_NOABM(SPI_1)
+    - CREATE_SA_WITH_ARSN(SPI_1)
+    - REKEY_SA_SPLIT(SPI_1, KEY_A, KEY_B)
+    - SET_ARSNW(SPI_1, ARSNW_TWO)
+    - SET_ARSN(SPI_1, ARSN_ONE)

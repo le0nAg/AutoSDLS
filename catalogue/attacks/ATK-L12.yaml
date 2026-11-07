@@ -1,0 +1,22 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L12
+title: Frame Security Report forged or suppressed on the return link
+attacker: A_link
+goal: G-int
+kind: single
+source:
+- spec
+status: needs_symbol
+carrier: auth
+batches: []
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+frame_types: [TM, AOS]
+spec_ref:
+- 355.0-B-2 §5.1 c), §5.3 b) (the OCF is not protected by SDLS)
+- 355.1-B-1 §4.2.2.1.2 (the FSR is carried in the OCF)
+nl: The link attacker rewrites the FSR in the OCF of a return-link frame (clears the Alarm Flag or the Bad
+  MAC / SN / SA flags) and the ground accepts it, hiding an attack on the uplink. The OCF is outside the MAC
+  by design, so this is a property of the ground consumer, not of the on-board SDLS function; it needs a
+  ground-side SUT that consumes the FSR and a symbol delivering a frame with a rewritten FSR.

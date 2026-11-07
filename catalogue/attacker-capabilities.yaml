@@ -13,6 +13,16 @@ alphabet: catalogue/alphabet-d45.yaml   # the superset (alphabet.yaml + D4/D5)
 attackers: [A_link, A_op]
 
 rules:
+  - match: ['REKEY_SA_TRUNC*', 'CREATE_SA_TRUNC*', 'SET_ARSN_TRUNC*', 'STOP_SA_TRUNC*', 'REKEY_SA_ZEROLEN*', 'CREATE_SA_ZEROLEN*', 'DELETE_SA_ZEROLEN*', 'REKEY_SA_LENMISMATCH*', 'CREATE_SA_LENMISMATCH*', 'ACTIVATE_KEY_TRUNC*', 'OTAR_ZEROLEN*', 'CREATE_SA_CUT_LAST*', 'CREATE_SA_ABM_LEN_LIE*', 'CREATE_SA_CS_LEN_LIE*']
+    A_link: n/a
+    A_op: atk
+    expect: reject
+    why: layout violations inside a carrier the operator must authenticate
+  - match: ['CREATE_SA_MACLEN_ZERO*', 'CREATE_SA_IVLEN_MAX*', 'CREATE_SA_NOABM*', 'CREATE_SA_WITH_ARSN*', 'REKEY_SA_SPLIT*', 'SET_ARSN(SPI_1, ARSN_ONE)']
+    A_link: n/a
+    A_op: atk
+    expect: state
+    why: alternate SA shapes and bindings are operator choices, not unconditional violations
   # --- carrier (EP command) mutations, A2 / B1 / C1
   - match: ['*_BADMAC*', 'PING_BADMAC', 'OTAR_BADMAC*']
     A_link: atk
@@ -31,7 +41,9 @@ rules:
     why: a withheld EP frame delivered late; valid MAC because the operator minted it
   # --- malformed EP PDUs under the authenticated carrier: the attacker would have to MAC them
   - match: ['START_SA_TRUNC*', 'START_SA_LEN*', 'START_SA_ZEROLEN*', 'EP_UNDEFINED_PID*',
-            'EP_WRONG_SG*', 'OTAR_BADTLV*']
+            'EP_WRONG_SG*', 'OTAR_BADTLV*', 'OTAR_LEN_*', 'ACTIVATE_KEY_LEN_*', 'DEACTIVATE_KEY_LEN_*',
+            'DESTROY_KEY_LEN_*', 'REKEY_SA_LEN_*', 'PING_LEN_*', 'ACTIVATE_KEY_LIST_*',
+            'DEACTIVATE_KEY_LIST_*', 'DESTROY_KEY_LIST_*']
     A_link: n/a
     A_op: atk
     expect: reject
@@ -54,7 +66,7 @@ rules:
   # --- nominal EP commands (A0, B0, C0) and the A0 ARSN directives
   - match: ['CREATE_SA(SPI_1)', 'REKEY_SA(SPI_1, KEY_A)', 'START_SA(SPI_1)', 'STOP_SA(SPI_1)',
             'EXPIRE_SA(SPI_1)', 'DELETE_SA(SPI_1)', 'SET_ARSN(SPI_1)', 'SET_ARSNW(SPI_1)',
-            'READ_ARSN(SPI_1)', 'OTAR(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)',
+            'READ_ARSN(SPI_1)', 'OTAR(KEY_A)', 'OTAR_ALT(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)',
             'DESTROY_KEY(KEY_A)', 'PING', 'LOG_STATUS', 'DUMP_LOG', 'ERASE_LOG', 'SELF_TEST',
             'ALARM_RESET']
     A_link: env
@@ -62,7 +74,7 @@ rules:
     expect: state
     why: the operator's legitimate commands; the link attacker can only wait for them
   # --- data plane, sender side (ApplySecurity on the ground)
-  - match: ['APPLY_VALID', 'APPLY_TX_VALID', 'APPLY_NO_ACTIVE_SA']
+  - match: ['APPLY_VALID', 'APPLY_TX_VALID', 'APPLY_NO_ACTIVE_SA', 'CAPTURE_FRAME']
     A_link: env
     A_op: atk
     expect: state
@@ -78,7 +90,7 @@ rules:
     A_op: atk
     expect: state
     why: a fresh legitimate frame
-  - match: ['PROC_SAVED', 'PROC_REPLAYED_SN', 'PROC_SN_PREVIOUS']
+  - match: ['PROC_SAVED', 'PROC_CAPTURED', 'PROC_REPLAYED_SN', 'PROC_SN_PREVIOUS']
     A_link: atk
     A_op: atk
     expect: state
@@ -91,20 +103,51 @@ rules:
     A_op: atk
     expect: state
     why: a withheld legitimate frame delivered late, or one captured before a counter wrap
+  # --- D7, TM/AOS frame fields (2026-10-21). Under the default authentication mask every header
+  # field but the VCID is outside the MAC (355.0-B-2 §4.2.2.6.2 j), as are the OCF and insert zone.
+  - match: ['PROC_BAD_OCF', 'PROC_MCFC_CHANGED', 'PROC_IZ_CHANGED']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: a captured frame with an unauthenticated field changed; the protected data is intact, so
+      OK is the specified answer on an Operational SA
+  - match: ['PROC_REPLAY_FLAG_SN']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: the AOS Replay Flag is outside the default mask, so the attacker sets it on a captured
+      frame without breaking the MAC; whether it bypasses anti-replay is mission specific
+      (spec-ir a_aos_replay_flag)
+  - match: ['PROC_BAD_FHEC']
+    A_link: atk
+    A_op: atk
+    expect: state
+    why: the AOS FHEC corrects errors, so a single flipped bit may be accepted; no answer is mandated
+  - match: ['PROC_SPI_OTHER_GVCID']
+    A_link: n/a
+    A_op: atk
+    expect: reject
+    why: needs a valid MAC under another SA on this VC; the VCID is authenticated, so a frame
+      captured on GVCID_2 cannot be moved to GVCID_1 without that SA's key
   - match: ['PROC_*']
     A_link: atk
     A_op: atk
     expect: reject
-    why: byte mutations of a captured frame (MAC, SPI, length, header, FECF, MAP ID, truncation)
+    why: byte mutations of a captured frame (MAC, SPI, length, header, FECF, MAP ID, truncation,
+      TM/AOS managed length, unmanaged VCID, TM secondary header flag)
 
 # Carrier policy override (check-attacks.py --carrier clear): EP PDUs travel unauthenticated, so
 # every EP symbol becomes producible by the link attacker.
 overrides:
   clear:
+    - match: ['REKEY_SA_TRUNC*', 'CREATE_SA_TRUNC*', 'SET_ARSN_TRUNC*', 'STOP_SA_TRUNC*', 'REKEY_SA_ZEROLEN*', 'CREATE_SA_ZEROLEN*', 'DELETE_SA_ZEROLEN*', 'REKEY_SA_LENMISMATCH*', 'CREATE_SA_LENMISMATCH*', 'ACTIVATE_KEY_TRUNC*', 'OTAR_ZEROLEN*', 'CREATE_SA_CUT_LAST*', 'CREATE_SA_ABM_LEN_LIE*', 'CREATE_SA_CS_LEN_LIE*', 'CREATE_SA_MACLEN_ZERO*', 'CREATE_SA_IVLEN_MAX*', 'CREATE_SA_NOABM*', 'CREATE_SA_WITH_ARSN*', 'REKEY_SA_SPLIT*', 'SET_ARSN(SPI_1, ARSN_ONE)']
+      A_link: atk
     - match: ['START_SA_TRUNC*', 'START_SA_LEN*', 'START_SA_ZEROLEN*', 'EP_UNDEFINED_PID*',
-              'EP_WRONG_SG*', 'OTAR_BADTLV*']
+              'EP_WRONG_SG*', 'OTAR_BADTLV*', 'OTAR_LEN_*', 'ACTIVATE_KEY_LEN_*', 'DEACTIVATE_KEY_LEN_*',
+              'DESTROY_KEY_LEN_*', 'REKEY_SA_LEN_*', 'PING_LEN_*', 'ACTIVATE_KEY_LIST_*',
+              'DEACTIVATE_KEY_LIST_*', 'DESTROY_KEY_LIST_*']
       A_link: atk
     - match: ['CREATE_SA(SPI_1)', 'REKEY_SA(SPI_1, KEY_A)', 'START_SA(SPI_1)', 'STOP_SA(SPI_1)',
               'EXPIRE_SA(SPI_1)', 'DELETE_SA(SPI_1)', 'SET_ARSN(SPI_1)', 'SET_ARSNW(SPI_1)',
-              'OTAR(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)', 'DESTROY_KEY(KEY_A)']
+              'OTAR(KEY_A)', 'OTAR_ALT(KEY_A)', 'ACTIVATE_KEY(KEY_A)', 'DEACTIVATE_KEY(KEY_A)', 'DESTROY_KEY(KEY_A)']
       A_link: atk

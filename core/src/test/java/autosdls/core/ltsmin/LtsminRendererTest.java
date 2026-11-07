@@ -62,7 +62,7 @@ class LtsminRendererTest {
     @Test
     void catalogueClausesLoad() throws Exception {
         Map<String, List<LtsminClause>> all = LtsminClause.load(Repo.root().resolve("catalogue/properties"));
-        assertEquals(34, all.size());
+        assertEquals(39, all.size());
         assertEquals(3, all.get("SA-G1.r").size());
         assertEquals("!OK", all.get("SA-G1.r").get(0).then().get("output"));
         assertEquals(Map.of("sa_lifecycle", "Unkeyed", "key_lifecycle", "Active"), all.get("SA-HAPPY").get(1).when());

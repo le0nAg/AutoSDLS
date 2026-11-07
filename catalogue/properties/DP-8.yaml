@@ -1,0 +1,60 @@
+# Hand-added (2026-10-28), like DP-6/DP-7: not generated from the lifecycle tables.
+# No learned model carries the forge symbol (it was never in a learning alphabet), so DP-8 is
+# stated here and checked by direct probe (arms E1/E2), not by a learned-model monitor.
+id: DP-8
+title: a frame the receiver accepts was authenticated by a holder of the key
+class: SEC
+machine: stateless
+spec_ref:
+- '355.0-B-2 2.3 (the authentication security service: the receiver accepts only frames whose
+  authentication tag was produced under the SA key)'
+- 'NIST SP 800-38D 8.3 and Joux 2006 (Authentication failures in NIST version of GCM): under
+  nonce reuse the GHASH key H is recoverable from two frames at one nonce, after which a valid
+  tag can be computed for an arbitrary ciphertext at that nonce without the block-cipher key'
+nl: 'ProcessSecurity must reject a frame whose authentication tag was not produced by a holder of
+  the SA key. PROC_FORGE delivers a frame whose tag was computed offline, from two frames the SUT
+  itself emitted at one nonce under one key plus one known plaintext, using only the public GCM
+  relations (no key material, no vendor call). Acceptance of that frame (STATUS 0, the attacker
+  payload delivered, the anchor advanced as for an honest frame) violates the property. PROC_FORGE_BAD
+  is the same frame with one tag byte flipped and must be refused 137; a forged frame at a counter
+  already consumed is refused 147 by anti-replay before the tag is checked, which is position, not
+  authentication, so the property is measured at a fresh in-window counter.'
+ltl: 'G((PROC_FORGE and OK) -> false). The forged tag is not a key-holder tag; operationalised by
+  the probe: a frame accepted at a fresh in-window counter must verify a key-holder tag, and the
+  flipped-tag control (PROC_FORGE_BAD) must be refused 137.'
+batches:
+- A0
+- D0
+dfa:
+  alphabet:
+    inputs:
+    - PROC_FORGE
+    - PROC_FORGE_BAD
+    requires:
+    - PROC_FORGE
+    note: 'the DFA states the same LTL the probe arms measure: PROC_FORGE accepted (STATUS 0) is BAD.
+      No learning alphabet carries PROC_FORGE, so every learned model answers NOT_APPLICABLE and the
+      property is measured by the direct probe arms E1/E2 (see nl); the monitor exists so a future
+      alphabet that adds the symbol is checked, and so the file loads (PropertyCatalogue requires a
+      dfa; the 2026-10-28 stub without one broke every Java check load, ocaml mid rr cells
+      wmethod-ctrl / lsharp-s0 rc=1). PROC_FORGE refused stutters; PROC_FORGE_BAD stutters (the
+      flipped-tag control is measured by the probe, not the monitor).'
+  states:
+  - q0
+  - BAD
+  initial: q0
+  bad: BAD
+  transitions:
+  - from: q0
+    in: PROC_FORGE
+    out: OK
+    to: BAD
+premise: 'two distinct plaintexts emitted at one (key, nonce), the measured SL-F12 mechanism. On the
+  SUT this arises through the SL-F11 same-key re-initialisation paths. The demonstrated emissions are
+  ApplySecurity on the TC reception SA in the harness integration; a flight TM emission-side
+  equivalent is not established (SL-F10, SL-F12 recheck).'
+ltsmin:
+  note: 'no readout-level or learned-model clause: the forge symbol is not in any learning alphabet,
+    so DP-8 is checked by the direct probe arms E1/E2, not by a product monitor. Stated here so the
+    finding is measured against a named property like DP-6/DP-7.'
+  clauses: []

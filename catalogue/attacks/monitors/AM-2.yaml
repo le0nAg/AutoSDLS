@@ -12,41 +12,58 @@ batches:
 - A0
 - D0
 - D2
+- D6
 attack: ATK-C01
 nl: 'Chain: bytes accepted once, then CREATE_SA(SPI_1)/OK (on CryptoLib: re-initialises a live SA, SA-G5.e),
-  then the same bytes are accepted again. The re-initialisation reset the anti-replay state.'
+  then the same bytes are accepted again. The re-initialisation reset the anti-replay state. Two encodings:
+  the saved slot (PROC_SAVED twice, no APPLY in between; an APPLY voids it because the slot is overwritten)
+  and the D6 capture pair (CAPTURE_FRAME freezes the bytes, PROC_CAPTURED re-delivers them; the frozen slot
+  survives the APPLYs a recovery recipe needs). A capture still unconsumed at the CREATE_SA is not flagged:
+  its position in the restarted window is unknown (false negative by design, never a false positive); after
+  it is delivered once the chain re-arms, so a second reset followed by acceptance is flagged.'
 variants:
   e:
     title: chain (pass 2, conditioned on AM-1)
     nl: 'Checked after the plain monitors: a path whose BAD step is already explained by a plain replay
       (AM-1 violated) goes to DESYNC instead.'
-    ltl: G(used ∧ (CREATE_SA ∧ OK) → X G ¬(PROC_SAVED ∧ OK) W APPLY)
+    ltl: 'G(used ∧ (CREATE_SA ∧ OK) → X G ¬(PROC_SAVED ∧ OK) W APPLY), capture path: G(cap_used ∧
+      (CREATE_SA ∧ OK) → X G ¬(PROC_CAPTURED ∧ OK) W CAPTURE_FRAME)'
     dfa:
       alphabet:
         inputs:
         - APPLY_TX_VALID
         - APPLY_VALID
+        - CAPTURE_FRAME
         - CREATE_SA(SPI_1)
+        - PROC_CAPTURED
         - PROC_SAVED
         - SET_ARSN(SPI_1)
         requires:
         - CREATE_SA(SPI_1)
-        note: 'inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the
-          run alphabet; NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST. requires = the chain''s
-          middle event: PROC_SAVED is in every batch these attacks run, the middle event is what makes
-          the chain checkable'
+        note: 'inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the run alphabet;
+          NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST. requires = the chain''s middle event:
+          PROC_SAVED (D2) or PROC_CAPTURED (D6) is in every batch these attacks run, the middle event is what
+          makes the chain checkable'
       states:
       - q0
       - fresh
       - used
+      - cap
+      - cap_used
       - reinit
+      - reinit_cap
+      - reinit_freshcap
       - BAD
       - DESYNC
       initial: q0
       bad: BAD
       match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD, DESYNC and
         LOST are absorbing; only BAD rejects. DESYNC = the operator rewound the counter (SET_ARSN) or
-        re-activated the key: acceptance after it is no evidence.'
+        re-activated the key: acceptance after it is no evidence. used/reinit = the saved-slot chain
+        (an APPLY restarts it at fresh, the slot is overwritten); cap_used/reinit_cap = the capture
+        chain (no APPLY touches the frozen slot, so APPLYs stutter and only CAPTURE_FRAME re-arms it
+        at cap); reinit_freshcap = the capture was still unconsumed at the CREATE_SA (unknown position
+        in the restarted window: acceptance there is not flagged, delivering it once re-arms the chain).'
       transitions:
       - from: q0
         in: APPLY_VALID
@@ -98,6 +115,60 @@ variants:
         out: OK
         to: DESYNC
       - from: reinit
+        in: SET_ARSN(SPI_1)
+        out: OK
+        to: DESYNC
+      # capture chain (D6): the frozen slot survives APPLYs and the re-initialisation
+      - from: q0
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: fresh
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: used
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: cap_used
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: reinit_cap
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: reinit_freshcap
+        in: CAPTURE_FRAME
+        out: OK
+        to: cap
+      - from: cap
+        in: PROC_CAPTURED
+        out: OK
+        to: cap_used
+      - from: cap_used
+        in: CREATE_SA(SPI_1)
+        out: OK
+        to: reinit_cap
+      - from: cap
+        in: CREATE_SA(SPI_1)
+        out: OK
+        to: reinit_freshcap
+      - from: reinit_freshcap
+        in: PROC_CAPTURED
+        out: OK
+        to: cap_used
+      - from: reinit_cap
+        in: PROC_CAPTURED
+        out: OK
+        to: BAD
+        unless_violated: AM-1
+      - from: reinit_cap
+        in: SET_ARSN(SPI_1)
+        out: OK
+        to: DESYNC
+      - from: reinit_freshcap
         in: SET_ARSN(SPI_1)
         out: OK
         to: DESYNC

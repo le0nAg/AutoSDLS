@@ -12,16 +12,20 @@ batches:
 - A0
 - D0
 - D2
+- D6
 initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
   reach the precondition'
 monitors:
 - AM-2.e
 steps:
 - role: env
-  what: frame applied and accepted once (APPLY_VALID · PROC_SAVED/OK)
+  what: 'frame applied and its bytes frozen (APPLY_VALID/OK then CAPTURE_FRAME/OK), then delivered and
+    accepted once (PROC_CAPTURED/OK)'
 - role: env
   what: CREATE_SA(SPI_1)/OK on the live SA (ATK-O01; an operator re-provisioning it)
 - role: atk
-  what: 'the captured bytes replayed: PROC_SAVED/OK'
+  what: 'the frozen bytes delivered again: PROC_CAPTURED/OK'
 nl: If re-initialising a live SA (ATK-O01) also resets its anti-replay state, every frame captured before
-  the re-initialisation becomes replayable. Hypothesis until a witness is replayed.
+  the re-initialisation becomes replayable. The D6 capture pair is the primary encoding (the frozen slot
+  survives the traffic a re-provisioning sequence needs); the saved-slot variant (PROC_SAVED twice with no
+  APPLY in between) is still covered by AM-2.e. Hypothesis until a witness is replayed.

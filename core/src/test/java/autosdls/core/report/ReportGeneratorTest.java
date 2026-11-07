@@ -53,13 +53,13 @@ class ReportGeneratorTest {
         Path report = tmp.resolve("sim_report.md");
         assertTrue(Files.exists(report));
         String md = Files.readString(report);
-        assertTrue(md.startsWith("# AutoSDLS run report — simulated-cryptolib"));
+        assertTrue(md.startsWith("# AutoSDLS run report \u2014 simulated-cryptolib"));
         assertTrue(md.contains("- **SUT:** simulated-cryptolib"));
         for (String section : List.of("## Model learning", "### Unexpected behaviours", "## Conformance testing",
-                "## Model checking", "### Rule 1 — `SA-G1.r`", "### Rule 5 — `SA-G5.e`", "## Differential")) {
+                "## Model checking", "### Rule 1 \u2014 `SA-G1.r`", "### Rule 6 \u2014 `SA-G5.e`", "## Differential")) {
             assertTrue(md.contains(section), section);
         }
-        assertTrue(md.contains("**5 violated**, 8 hold, 21 not applicable; 0 inconclusive."), md);
+        assertTrue(md.contains("**6 violated**, 8 hold, 25 not applicable; 0 inconclusive."), md);
         assertTrue(md.contains("- **LTL:** `G(¬@Null → ¬(CREATE_SA(SPI_1) ∧ OK))`"), "LTL of SA-G5.r");
         assertTrue(md.contains("evidence **REPRODUCED**, reproduction **MATCHED**, impact **NOT_ASSESSED**"), md);
         assertFalse(md.contains("confirmed on the SUT"), md);

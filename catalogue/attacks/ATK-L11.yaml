@@ -1,0 +1,25 @@
+# Attack entry (catalogue/attacks.md). Hand-maintained; validate with scripts/check-attacks.py.
+id: ATK-L11
+title: anti-replay bypassed by the AOS Replay Flag
+attacker: A_link
+goal: G-fresh
+kind: single
+source:
+- spec
+status: needs_monitor
+carrier: auth
+batches:
+- A0
+- D0
+- D7
+initial_state: 'adapter post-RESET state (CryptoLib: SA Unkeyed, KEY_A Active); env inputs of the batches
+  reach the precondition'
+monitors: []
+frame_types: [AOS]
+spec_ref:
+- 732.0-B-4 §6.3.2 NOTE 2 (SDLS treatment of replay frames is mission specific)
+- 355.0-B-2 §4.2.2.6.2 j) (the signaling field is outside the default authentication mask)
+nl: A captured AOS frame at an already-accepted sequence number, with the Replay Flag set (which does not
+  break the MAC), is accepted (PROC_REPLAY_FLAG_SN/OK). Needs a monitor on PROC_REPLAY_FLAG_SN; whether the
+  SUT may accept it depends on the mission's replay policy (spec-ir a_aos_replay_flag), so a hit is a
+  question to the mission before it is a finding.

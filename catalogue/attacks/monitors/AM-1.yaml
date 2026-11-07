@@ -5,28 +5,39 @@ title: identical frame bytes are never accepted twice
 class: SEC
 machine: attack_tracker
 spec_ref:
-- '355.0-B-2 §2.4 (anti-replay: a sequence number is accepted at most once)'
-- 355.1-B-1 §4.2.2.5.2 (Bad Sequence Number Flag)
+- "355.0-B-2 \xA72.4 (anti-replay: a sequence number is accepted at most once)"
+- "355.1-B-1 \xA74.2.2.5.2 (Bad Sequence Number Flag)"
 batches:
 - A0
 - D0
 - D2
+- D6
 attack: ATK-L05
-nl: 'Bytes accepted once by ProcessSecurity (PROC_SAVED/OK after the apply that produced them) are accepted
-  again with no lifecycle or key event in between: a plain replay. Lifecycle events in between hand the
-  path to AM-2/AM-3/AM-4; SET_ARSN (an explicit operator rewind) excuses it.'
-ltl: G((PROC_SAVED ∧ OK ∧ X(¬APPLY U (PROC_SAVED ∧ OK))) → false), restricted to paths without lifecycle
-  events
+nl: 'Bytes accepted once by ProcessSecurity are accepted again with no lifecycle or key event in
+  between: a plain replay. Two encodings: PROC_SAVED twice (the saved slot holds the last applied
+  frame, so an intervening APPLY voids the premise and restarts the chain from fresh), or the D6
+  capture pair (CAPTURE_FRAME freezes the saved bytes into a slot no APPLY touches, PROC_CAPTURED
+  re-delivers them; only re-taking the capture restarts that chain). Lifecycle events in between
+  hand the path to AM-2/AM-3/AM-4; SET_ARSN (an explicit operator rewind) excuses it. Known gap:
+  if the frozen bytes'' sequence number was already consumed through the saved slot (PROC_SAVED)
+  before the capture, the first PROC_CAPTURED is itself the replay and is only caught on the next
+  one (false negative by design, never a false positive).'
+ltl: "G((PROC_SAVED ∧ OK ∧ X(\xACAPPLY U (PROC_SAVED ∧ OK))) → false), restricted to paths without\
+  \ lifecycle events; capture path: G((PROC_CAPTURED ∧ OK ∧ X(\xACAPTURE_FRAME U (PROC_CAPTURED ∧\
+  \ OK))) → false)"
 dfa:
   alphabet:
     inputs:
     - APPLY_TX_VALID
     - APPLY_VALID
+    - CAPTURE_FRAME
     - CREATE_SA(SPI_1)
     - DEACTIVATE_KEY(KEY_A)
     - DESTROY_KEY(KEY_A)
     - EXPIRE_SA(SPI_1)
     - OTAR(KEY_A)
+    - OTAR_ALT(KEY_A)
+    - PROC_CAPTURED
     - PROC_SAVED
     - REKEY_SA(SPI_1, KEY_A)
     - SET_ARSN(SPI_1)
@@ -34,19 +45,24 @@ dfa:
     - STOP_SA(SPI_1)
     requires:
     - PROC_SAVED
-    note: inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the run
-      alphabet; NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST
+    - PROC_CAPTURED
+    note: inputs not listed stutter (self-loop); NOT_APPLICABLE unless a `requires` input is in the run alphabet;
+      NO_RESPONSE/REFUSED send the DFA to the accepting sink LOST
   states:
   - q0
   - fresh
   - used
+  - cap
+  - cap_used
   - BAD
   - DESYNC
   initial: q0
   bad: BAD
-  match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD, DESYNC and LOST
-    are absorbing; only BAD rejects. DESYNC = the operator rewound the counter (SET_ARSN) or re-activated
-    the key: acceptance after it is no evidence.'
+  match: 'first matching transition wins; unmatched (input, output) pairs self-loop; BAD, DESYNC and LOST are absorbing;
+    only BAD rejects. DESYNC = the operator rewound the counter (SET_ARSN) or re-activated the key: acceptance after
+    it is no evidence. used = the saved bytes were accepted once (an APPLY overwrites the slot, so it restarts at
+    fresh); cap_used = the frozen bytes were accepted once (no APPLY touches that slot, so only CAPTURE_FRAME
+    restarts the chain at cap).'
   transitions:
   - from: q0
     in: APPLY_VALID
@@ -80,6 +96,71 @@ dfa:
     in: PROC_SAVED
     out: OK
     to: BAD
+  # capture chain (D6): the frozen slot is independent of APPLYs, so they stutter in cap/cap_used
+  - from: q0
+    in: CAPTURE_FRAME
+    out: OK
+    to: cap
+  - from: fresh
+    in: CAPTURE_FRAME
+    out: OK
+    to: cap
+  - from: used
+    in: CAPTURE_FRAME
+    out: OK
+    to: cap
+  - from: cap_used
+    in: CAPTURE_FRAME
+    out: OK
+    to: cap
+  - from: cap
+    in: PROC_CAPTURED
+    out: OK
+    to: cap_used
+  - from: cap_used
+    in: PROC_CAPTURED
+    out: OK
+    to: BAD
+  - from: cap_used
+    in: SET_ARSN(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: CREATE_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: REKEY_SA(SPI_1, KEY_A)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: START_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: STOP_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: EXPIRE_SA(SPI_1)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: DEACTIVATE_KEY(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: DESTROY_KEY(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: OTAR(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: cap_used
+    in: OTAR_ALT(KEY_A)
+    out: OK
+    to: DESYNC
   - from: used
     in: SET_ARSN(SPI_1)
     out: OK
@@ -114,5 +195,9 @@ dfa:
     to: DESYNC
   - from: used
     in: OTAR(KEY_A)
+    out: OK
+    to: DESYNC
+  - from: used
+    in: OTAR_ALT(KEY_A)
     out: OK
     to: DESYNC

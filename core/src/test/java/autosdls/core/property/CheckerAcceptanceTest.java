@@ -56,9 +56,9 @@ class CheckerAcceptanceTest {
     @Test
     void theFirstFindingIsCreateSaResettingALiveSa() throws Exception {
         CheckReport r = check("gate-A0");
-        assertEquals(Set.of("SA-G1.r", "SA-G3.r", "SA-G4.r", "SA-G5.r", "SA-G5.e"), r.violated());
+        assertEquals(Set.of("SA-G1.r", "SA-G3.r", "SA-G4.r", "SA-G5.r", "SA-G5.e", "SA-G7"), r.violated());
         assertEquals(8, r.count(Verdict.HOLDS));
-        assertEquals(21, r.count(Verdict.NOT_APPLICABLE));
+        assertEquals(25, r.count(Verdict.NOT_APPLICABLE));
         List<Finding> g5e = r.findings().get("SA-G5.e");
         assertEquals(3, g5e.size());
         Finding unconfounded = g5e.stream().filter(f -> f.tag().equals("required success failed")).findFirst().orElseThrow();

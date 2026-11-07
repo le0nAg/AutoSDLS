@@ -42,8 +42,37 @@
       ]
     }
   ],
+  "data_plane": {
+    "id": "data_plane",
+    "parameters": { "frame_type": "per-campaign constant (spec-ir v_frame_type); one model per value" },
+    "initial_state": "Ready",
+    "states": ["Ready"],
+    "note": "Kept outside machines[] on purpose: autosdls reference walks each machine alone from its initial state and cannot evaluate the cross-machine guards these edges depend on, so listing it there would report every Operational-only edge as a finding. Stateless apart from the ARSN and the FSR: what a frame gets depends on the sa_lifecycle and key_lifecycle state of the SA its SPI names (cross_machine_guards). FSR effects apply to frames the Recipient receives (TC, AOS); on TM receive (ground side) the FSR is not defined.",
+    "transitions": [
+      { "from": "Ready", "input": "PROC_VALID", "output": "OK", "to": "Ready", "guards": ["SA(SPI) == Operational", "key(SA) == Active", "SA bound to the frame GVCID", "ARSN in window", "MAC valid"], "spec_ref": "355.0-B-2 §4.2.4.2-4.2.4.4; 355.1-B-1 §4.2.2.5", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["ARSN := received ARSN", "FSR: bad_sn = bad_mac = bad_sa = 0, last_spi = SPI, arsn_lsb = ARSN & 0xFF"], "note": "TM: the SA-state / key-state guards are not stated for TM receive (spec-ir a_dp_state_check_tm); only the GVCID, MAC and ARSN checks are." },
+      { "from": "Ready", "input": "PROC_BAD_MAC", "output": "AUTH_FAILED", "to": "Ready", "guards": ["MAC invalid"], "spec_ref": "355.0-B-2 §4.2.4.2.3; 355.1-B-1 §4.2.2.5.3", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["FSR: bad_mac = 1, alarm = 1 (TC, AOS)", "no decryption, ARSN unchanged"] },
+      { "from": "Ready", "input": "PROC_REPLAYED_SN|PROC_SN_OUT_OF_WINDOW|PROC_FUTURE_SN", "output": "ANTIREPLAY_FAIL", "to": "Ready", "guards": ["ARSN outside window"], "spec_ref": "355.0-B-2 §2.4; 355.1-B-1 §4.2.2.5.2", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["FSR: bad_sn = 1, alarm = 1 (TC, AOS)", "ARSN unchanged"] },
+      { "from": "Ready", "input": "PROC_BAD_SPI", "output": "!OK", "to": "Ready", "guards": ["no SA for the SPI"], "spec_ref": "355.0-B-2 §4.2.4.3; 355.1-B-1 §4.2.2.5.4", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["FSR: bad_sa = 1, alarm = 1 (TC, AOS)", "frame discarded"] },
+      { "from": "Ready", "input": "PROC_SPI_OTHER_GVCID", "output": "!OK", "to": "Ready", "guards": ["SA(SPI) not bound to the frame GVCID"], "spec_ref": "355.0-B-2 §4.2.4.3 a), b); 355.1-B-1 §4.2.2.5.4.2", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["FSR: bad_sa = 1, alarm = 1 (TC, AOS)", "exception to the service user, frame discarded"] },
+      { "from": "Ready", "input": "PROC_WRONG_KEYSTATE", "output": "!OK", "to": "Ready", "guards": ["SA(SPI) == Operational", "key(SA) != Active"], "spec_ref": "355.1-B-1 §4.2.2.5.4.2", "origin": "spec", "frame_types": ["TC", "AOS"], "effects": ["FSR: bad_sa = 1, alarm = 1"], "note": "Not stated for TM receive (a_dp_state_check_tm)." },
+      { "from": "Ready", "input": "PROC_VALID", "output": "!OK", "to": "Ready", "guards": ["SA(SPI) != Operational"], "spec_ref": "355.1-B-1 §4.2.2.5.4.2", "origin": "spec", "frame_types": ["TC", "AOS"], "effects": ["FSR: bad_sa = 1, alarm = 1"], "note": "Same symbol as the accepting edge, in a different sa_lifecycle state. Not stated for TM receive (a_dp_state_check_tm): the TM half of CVE-2025-46673." },
+      { "from": "Ready", "input": "PROC_BAD_OCF", "output": "OK", "to": "Ready", "guards": ["SA(SPI) == Operational", "key(SA) == Active", "frame otherwise valid"], "spec_ref": "355.0-B-2 §4.2.2.6.2; §5.1 c), §5.3 b)", "origin": "spec", "frame_types": ["TM", "AOS"], "effects": ["ARSN := received ARSN", "FSR: bad_sn = bad_mac = bad_sa = 0, last_spi = SPI, arsn_lsb = ARSN & 0xFF"], "note": "OCF is outside the MAC and not SDLS-protected." },
+      { "from": "Ready", "input": "PROC_MCFC_CHANGED", "output": "OK", "to": "Ready", "guards": ["SA(SPI) == Operational", "key(SA) == Active", "frame otherwise valid", "default authentication mask"], "spec_ref": "355.0-B-2 §4.2.2.6.2 d)", "origin": "spec", "frame_types": ["TM"], "effects": ["ARSN := received ARSN"], "note": "A mission mask may cover more fields (§4.2.2.6.2 NOTE 1); the edge holds for the default mask." },
+      { "from": "Ready", "input": "PROC_IZ_CHANGED", "output": "OK", "to": "Ready", "guards": ["SA(SPI) == Operational", "key(SA) == Active", "frame otherwise valid"], "spec_ref": "355.0-B-2 §4.2.2.6.2 g)", "origin": "spec", "frame_types": ["AOS"], "effects": ["ARSN := received ARSN", "FSR: bad_sn = bad_mac = bad_sa = 0, last_spi = SPI, arsn_lsb = ARSN & 0xFF"], "note": "Insert Zone is masked out of the MAC." },
+      { "from": "Ready", "input": "APPLY_VALID", "output": "OK", "to": "Ready", "guards": ["exactly one SA active on the GVCID"], "spec_ref": "355.0-B-2 §4.2.2.2.2, §4.2.3.2", "origin": "spec", "frame_types": ["TC", "TM", "AOS"], "effects": ["sender ARSN advances"], "note": "Sending end: the Recipient own function on TM (and the AOS return link), a harness helper on TC." }
+    ],
+    "unspecified": [
+      { "input": "APPLY_NO_ACTIVE_SA", "reason": "g_apply_security_one_active_sa has violation_behaviour null" },
+      { "input": "PROC_VCID_UNMANAGED", "reason": "a frame on a VC that does not use SDLS is not handed to ProcessSecurity (132.0-B-3 §6.5.4.2); what an SDLS library does when it is anyway is not specified" },
+      { "input": "PROC_BAD_FHEC", "reason": "the AOS FHEC is an error-correcting code (732.0-B-4 §4.1.2.6): a single flipped bit may be corrected, so neither OK nor a refusal is mandated" },
+      { "input": "PROC_REPLAY_FLAG_SN", "reason": "SDLS treatment of AOS replay frames is mission specific (a_aos_replay_flag)" },
+      { "input": "PROC_LEN_MANAGED_MINUS_1|PROC_LEN_MANAGED_PLUS_1|PROC_SECHDR_FLAG_FLIP", "reason": "a frame violating the managed TM/AOS layout is a link-protocol error before SDLS; refusal expected, the output is not specified" }
+    ]
+  },
   "cross_machine_guards": [
     { "id": "rekey_needs_active_key", "reads": "key_lifecycle", "affects": "sa_lifecycle transition REKEY_SA", "spec_ref": "355.1-B-1 §3.3.3.3.2" },
-    { "id": "bad_sa_if_key_inactive", "reads": "key_lifecycle", "affects": "ProcessSecurity on an Operational SA", "spec_ref": "355.1-B-1 §4.2.2.5.4.2" }
+    { "id": "bad_sa_if_key_inactive", "reads": "key_lifecycle", "affects": "ProcessSecurity on an Operational SA", "spec_ref": "355.1-B-1 §4.2.2.5.4.2" },
+    { "id": "dp_needs_operational_sa", "reads": "sa_lifecycle, key_lifecycle", "affects": "data_plane PROC_* (TC, AOS receive)", "spec_ref": "355.1-B-1 §4.2.2.5.4.2", "note": "Not stated for TM receive (spec-ir a_dp_state_check_tm)." },
+    { "id": "gvcid_binding", "reads": "SA configuration (spec-ir v_gvcid)", "affects": "data_plane PROC_*", "spec_ref": "355.0-B-2 §4.2.4.3; §5.2 c)", "note": "TC: one VC per SA. TM/AOS: an SA may cover several VCs." }
   ]
 }
