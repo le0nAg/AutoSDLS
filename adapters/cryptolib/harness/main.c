@@ -1,5 +1,5 @@
 /*
- * AutoSDLS adapter harness for NASA CryptoLib — implements adapter-api/PROTOCOL.md v1.
+ * AutoSDLS adapter harness for NASA CryptoLib - implements adapter-api/PROTOCOL.md v1.
  *
  * Concretization happens here (abstract symbol -> CCSDS 355.1-B-1 EP command PDU in a TC
  * carrier frame) with the adapter-private builder ep_build.c. CryptoLib itself is behind
@@ -39,6 +39,9 @@
  *                    increment CryptoLib performs while leaving the receiver ARSN untouched.
  *   PROC_SAVED       identical bytes from the last successful apply, retained across processing;
  *                    NO_FRAME before any successful apply. RESET clears the saved bytes.
+ *   CAPTURE_FRAME    copy the saved bytes to a separate slot; later applies leave it untouched.
+ *   PROC_CAPTURED    deliver that capture unchanged; NO_FRAME when empty. RESET clears it.
+ *   OTAR_ALT(KEY_A)  upload 32 bytes of 0xA6, distinct from OTAR's 0x5A, over the same carrier.
  *   PROC_SN_WINDOW_EDGE / PROC_SN_ZERO / PROC_SN_MAX / PROC_SN_PREVIOUS
  *                    receiver ARSN + window / 0 / 65535 / receiver ARSN - 1 (16-bit arithmetic).
  *   PROC_VALID       the last applied frame while it is still fresh for the receiver (PROC_SAVED
@@ -58,6 +61,50 @@
  *   PROC_BAD_PAD is not in CAPS: an authentication-only SA has no Pad Length field.
  *   Not sound under AUTOSDLS_RESET=sequence (its CREATE_SA leaves the mask-less shape); with
  *   batch A4 an SA started on SPI_MIN shares the zero GVCID and ApplySecurity would pick it first.
+ *
+ * Per-key data plane (batch D8, rule fixed 2026-11-04 before any D8 run). A SUT-minted frame
+ * always carries the MAC of whatever key the SA names at mint time (ApplySecurity and
+ * ProcessSecurity both write only the AAD through the same CMAC, dp_mac.c header), so
+ * PROC_VALID can only ever confirm the SUT's own current binding. D8 makes the mapper the
+ * protector, so the learned model shows which key id the receiver really honours:
+ *   PROC_VALID_KEY_A / PROC_VALID_KEY_B
+ *                    the SPI_1 layout of template_data() with a fresh SN (data_sn(SN_NEXT):
+ *                    never a replay, does not consume g_applied), the MAC computed by the
+ *                    HARNESS (dp_mac.c) over frame[0 .. flen - trailer - DATA_MAC_LEN): the
+ *                    exact AAD ProcessSecurity authenticates (crypto_tc.c:1702/1728, all-ones
+ *                    ABM), under the CURRENT ring material of key 128 / key 132
+ *                    (sul_key_value: follows OTAR / OTAR_ALT / DESTROY). The key ID is the
+ *                    symbol's variable; primitive and bytes are the mapper's, never the
+ *                    SUT's (build_otar's cryptography_if precedent is deliberately NOT
+ *                    followed here). No ring entry or mint failure: the unset-MAC frame is
+ *                    delivered and the SUT answers its own reason, never a REFUSED.
+ *   Control (rules out mapper AAD/FECF bugs): pre-rotation PROC_VALID_KEY_A on the
+ *   Operational SA answers OK. Expected on the v1.5.x family from source reading
+ *   (Crypto_TC_Get_Keys uses akid; Rekey writes only ekid): after REKEY_SA(SPI_1,KEY_B),
+ *   KEY_A stays OK and KEY_B answers -21, the CMAC old-key behaviour of the akid finding.
+ *   TC only: not offered on tm/aos until a TM mint exists (the TM AAD rule differs,
+ *   crypto_tm.c).
+ *
+ * AEAD data plane (batch D9 + the AUTOSDLS_DP campaign parameter, catalogue "DATA-PLANE
+ * PROTECTION", rule fixed 2026-11-06 before any D9 run). AUTOSDLS_DP=aead reshapes SPI_1 at
+ * init into an authenticated-encryption SA (sul_shim.c shape_aead: est=1 AES-256-GCM on the
+ * ekid, 12-byte IV in the security header, NO sequence-number field, 16-byte tag): layout
+ * TC header (+seg) | SPI 2 | IV 12 | ciphertext | tag 16 | (FECF), AAD = the frame prefix
+ * through the IV field, payload EXCLUDED (crypto_tc.c:430-478). Anti-replay is the IV window
+ * (Crypto_window takes only strictly-newer values), so the freshness symbols sync the stored
+ * IV to one-behind the delivered frame (sul_iv_lag) and the replay probes deliver without
+ * sync, keeping every verdict on the property its name carries:
+ *   PROC_CT_BITFLIP  one ciphertext-body bit flipped, tag intact (the malleability probe).
+ *   PROC_IV_CHANGED  one IV byte changed, tag and everything else intact (IV-integrity probe).
+ *   PROC_IV_REUSED   a distinct mapper-minted frame under the SAME key and the SAME IV the
+ *                    receiver stores (dp_aead.c; the nonce-reuse probe). Refusal expected:
+ *                    OK would be two accepted ciphertexts under one key/IV pair.
+ *   PROC_BAD_MAC flips a TAG byte under aead (DATA_MAC_LEN 16 either way); PROC_TRUNCATED
+ *   cuts after the IV (the aead security header); PROC_VALID / PROC_SAVED keep their
+ *   meanings (PROC_VALID mints + syncs; PROC_SAVED replays without sync, expected refusal).
+ *   The D2/D0 SN family is NOT offered under aead (the SA declares no sequence number: the
+ *   IV window is the whole freshness contract); D9 is not offered under mac. D8 KEY_A/KEY_B
+ *   mint GCM themselves under aead (dp_aead.c, AAD as above). TC only, like D8.
  *
  * Malformed-frame symbols (batches D4 receive / D5 transmit). Derivation rule, fixed 2026-10-11
  * before any D4/D5 run, from the TC frame layout alone (CCSDS 232.0-B / 355.0-B), not from any
@@ -84,65 +131,107 @@
  * frame with a mutated header, and the length checks precede MAC verification in both CryptoLib
  * versions. The answer is CryptoLib's status; a crash is NO_RESPONSE.
  *
+ * Malformed EP-field symbols (batches E0 length field / E1 entry count). Derivation rule, fixed
+ * 2026-10-21 before any E run, from the EP PDU layout alone (CCSDS 355.1-B-1 §5.3.2: header (1) |
+ * EP Data Field Length (2) | data (D bytes)), not from any advisory. Subjects: every B0 directive
+ * (OTAR, ACTIVATE_KEY, DEACTIVATE_KEY, DESTROY_KEY), REKEY_SA as the SA-management directive that
+ * carries a parameter beyond the SPI (START_SA's PDU is already mutated by A3), and PING for the
+ * data-less M&C layout. Each symbol takes the valid PDU of its subject and mutates exactly the
+ * property it names; the carrier frame around it stays valid (MAC, ARSN, FECF recomputed).
+ *   E0 length field vs delivered data, data unchanged, field in the SUT's unit:
+ *      field = 0 (<S>_LEN_ZERO), D - 1 bytes (<S>_LEN_SHORT), D + 1 bytes (<S>_LEN_LONG),
+ *      0xFFFF, the field's maximum (<S>_LEN_MAX). ZERO and SHORT need D > 0, so PING has only
+ *      LONG and MAX. OTAR_LEN_SHORT is not added: OTAR_BADTLV (B1) is that mutation already.
+ *   E1 entry count of the list-carrying PDUs (Activation / Deactivation / Destruction carry a
+ *      list of 16-bit key ids, §5.4.3-5.4.5), length field consistent: no entry (<S>_LIST_EMPTY),
+ *      and the most entries the EP carrier frame can hold (<S>_LIST_FULL; SUL_MAX_FRAME_SIZE minus
+ *      the carrier's headers, SN, MAC and trailer). Every entry is the symbol's key id, so no key
+ *      outside the symbol is touched (consecutive ids would reach the carrier's own key, 129).
+ * The answer is CryptoLib's status; a crash is NO_RESPONSE. A LIST_FULL entry the SUT rejects
+ * logs one M&C event, so on a build with the unbounded log (F3) a crash needs its stack read
+ * before it is attributed. Exploration symbols: no property verdict is defined for them.
+ *
  * Frame profile (env AUTOSDLS_PROFILE):
- *   default — no FECF, no segment headers: r1-r3's configuration. R3/R4 symbols are not in CAPS.
- *   afl     — the configuration of the AFL++ harness in nasa/CryptoLib PR #442 (commit 7c5fd2c),
+ *   default - no FECF, no segment headers: r1-r3's configuration. R3/R4 symbols are not in CAPS.
+ *   afl     - the configuration of the AFL++ harness in nasa/CryptoLib PR #442 (commit 7c5fd2c),
  *             restricted to TC: FECF created and checked, segment headers, on every channel;
  *             still no PUS header (it changes EP parsing, not the frame path).
  *
+ * Frame type (env AUTOSDLS_FRAME, catalogue/alphabet.txt "FRAME TYPE", added 2026-10-21):
+ *   tc (default) - every run before 2026-10-21: the data plane is TC.
+ *   tm           - the data-plane symbols (D0-D3, D6) act on TM frames: Crypto_TM_ApplySecurity /
+ *                  Crypto_TM_ProcessSecurity on the same SPI_1, the same channel number (0, 0, 0)
+ *                  and the same SA lifecycle; the EP carrier stays TC. A TM frame has a fixed
+ *                  managed length (SUL_TM_FRAME_LEN) and no frame-length field:
+ *                    primary header (6) | SPI (2) | SN (2) | data | MAC (16)
+ *                  no OCF, no FECF, no secondary header. The D4/D5 symbols, which mutate the TC
+ *                  frame-length field or channel layout, and the afl-profile ones are not offered.
+ *                  The frame a PROC_* symbol starts from is minted from the sender's side
+ *                  (sul_mint_data_frame sender_view): ApplySecurity runs with SPI_1 forced
+ *                  Operational, so the frame carries a valid MAC whatever state the receiver holds.
+ *                  On TC the receiver checks the SA state before the MAC, so the unset-MAC template
+ *                  is enough there; CryptoLib 1.3.1's TM ProcessSecurity has no state check at all,
+ *                  and an unset MAC would answer AUTH_FAILED and hide that (CVE-2025-46673). This is
+ *                  the D7 rule's "the harness MACs it with the SA's own key where ApplySecurity
+ *                  refuses". APPLY_* stay the SUT's own ApplySecurity on its own state.
+ *   aos          - not built yet: HELLO as usual, no data-plane symbol in CAPS.
+ *   D7 (TM/AOS frame fields) is not implemented by this adapter yet.
+ *
  * SA-state policy (env AUTOSDLS_SA_STATE):
- *   enforce (default) — ProcessSecurity refuses a frame whose SA is not Operational
+ *   enforce (default) - ProcessSecurity refuses a frame whose SA is not Operational
  *                      (TC_IGNORE_SA_STATE_FALSE), the check DP-4 verifies. The carriers are
  *                      Operational, so nothing in A-C changes.
- *   ignore           — the prototype's TC_IGNORE_SA_STATE_TRUE, for reproduction runs.
+ *   ignore           - the prototype's TC_IGNORE_SA_STATE_TRUE, for reproduction runs.
  *
  * Carrier policy (env AUTOSDLS_CARRIER):
- *   auth (default) — every EP command travels on SPI 63 with a real HMAC and a 2-byte ARSN,
+ *   auth (default) - every EP command travels on SPI 63 with a real HMAC and a 2-byte ARSN,
  *                    the channel 355.1-B-1 §4.3.1.1 prescribes. The frames are minted by
  *                    CryptoLib's own ApplySecurity (sul_mint_auth_frame) and then, for the A2
  *                    symbols, corrupted: *_BADMAC flips a MAC byte, *_STALEARSN re-uses the last
  *                    accepted sequence number, *_FUTUREARSN jumps past the window.
- *   clear          — today's plaintext carrier on SPI 0, byte-identical to the AALpy
+ *   clear          - today's plaintext carrier on SPI 0, byte-identical to the AALpy
  *                    prototype (reproduction gate). The five carrier-mutation symbols are then
  *                    not in CAPS.
  *
  * EP dialect (env AUTOSDLS_EP_DIALECT):
- *   spec (default) — PIDs as CCSDS 355.1 table 5-1 (Rekey SA 0b0110, Set ARSNW 0b0101).
- *   native         — CryptoLib <= 1.3.1, which swaps those two PIDs (PID_REKEY_SA 0x05,
+ *   spec (default) - PIDs as CCSDS 355.1 table 5-1 (Rekey SA 0b0110, Set ARSNW 0b0101).
+ *   native         - CryptoLib <= 1.3.1, which swaps those two PIDs (PID_REKEY_SA 0x05,
  *                    PID_SET_ARSNW 0x06; fixed upstream in 1.3.2, nasa/CryptoLib#148). Under
  *                    `spec` a 1.3.1 SUT executes the harness's REKEY_SA as Set ARSNW and the SA
  *                    never leaves Unkeyed; `native` lets its SA/key lifecycle be learned.
  *                    It is the only PID difference between 1.3.1 and 1.5.0.
  *
  * RESET policy (env AUTOSDLS_RESET):
- *   reinit (default) — Crypto_Shutdown + Crypto_Init + FSR/log restore: the total reset, the
+ *   reinit (default) - Crypto_Shutdown + Crypto_Init + FSR/log restore: the total reset, the
  *                      only one that is sound once keys and the M&C log are in the alphabet.
- *   sequence         — STOP/EXPIRE/DELETE/CREATE on SPI_1, exactly what the AALpy prototype
+ *   sequence         - STOP/EXPIRE/DELETE/CREATE on SPI_1, exactly what the AALpy prototype
  *                      did (CryptoLibMapper.reset); sound for batch A0 only.
  *
  * Reset totality (env AUTOSDLS_RESET_TOTAL, added 2026-10-12):
- *   0 (default) — RESET leaves the SUT's global TC ingest buffer (sdls_frame) as the last
+ *   0 (default) - RESET leaves the SUT's global TC ingest buffer (sdls_frame) as the last
  *                 processed command set it. Reply-producing M&C handlers set its
  *                 hdr.pkt_length, and Crypto_Key_update bounds the key list by that field,
  *                 so a key (de)activation directive is evaluated against the previous
  *                 query's reply framing. This is the behaviour campaigns r1-r4 learned
  *                 (their start state is "primed" by the harness's own startup self-check
  *                 PING, which is a reply producer); kept as the default for reproducibility.
- *   1           — RESET also clears sdls_frame, the one SUT global the re-init path does
+ *   1           - RESET also clears sdls_frame, the one SUT global the re-init path does
  *                 not rebuild, so every query starts from the post-init image. A
  *                 conformance mode: key (de)activation is judged against the frame state a
  *                 freshly initialised library has, not the residue of the self-checks or of
  *                 earlier queries. The startup self-checks still run (they gate the adapter
  *                 contract); only their residue no longer crosses the RESET boundary.
  *
- * Determinism (PROTOCOL.md §4 rule 2): OTAR uses a fixed IV and fixed key material — this is a
- * test harness, not a key management system — so every STEP is a pure function of the query.
+ * Determinism (PROTOCOL.md §4 rule 2): OTAR uses a fixed IV and fixed key material - this is a
+ * test harness, not a key management system - so every STEP is a pure function of the query.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "dp_mac.h"
+#include "dp_aead.h"
 #include "ep_build.h"
 #include "sul_shim.h"
 
@@ -185,8 +274,10 @@
 #define STATUS_MAC_VALIDATION_ERROR  (-21)
 #define STATUS_AUTHENTICATION_ERROR  (-15)
 #define STATUS_ARSN_OUTSIDE_WINDOW   (-13)
+#define STATUS_IV_OUTSIDE_WINDOW     (-23)    /* the shivf-window twin of -13 (aead shape) */
 
 static const char *CAPS[] = {
+    "CAPTURE_FRAME", "PROC_CAPTURED", "OTAR_ALT(KEY_A)",
     /* A0 */
     "CREATE_SA(SPI_1)", "REKEY_SA(SPI_1,KEY_A)", "START_SA(SPI_1)", "STOP_SA(SPI_1)",
     "EXPIRE_SA(SPI_1)", "DELETE_SA(SPI_1)", "SET_ARSN(SPI_1)", "SET_ARSNW(SPI_1)",
@@ -222,10 +313,28 @@ static const char *CAPS[] = {
     /* D2: saved bytes and receive-counter boundaries; D3: independent transmitter counter */
     "PROC_SAVED", "PROC_SN_WINDOW_EDGE", "PROC_SN_ZERO", "PROC_SN_MAX", "PROC_SN_PREVIOUS",
     "APPLY_TX_VALID",
+    /* D8: the mapper's own mint, one symbol per named key id (rule in the header comment) */
+    "PROC_VALID_KEY_A", "PROC_VALID_KEY_B",
+    /* D9: the AEAD data plane, one mutated AEAD property each (AUTOSDLS_DP=aead) */
+    "PROC_CT_BITFLIP", "PROC_IV_CHANGED", "PROC_IV_REUSED",
     /* D4 / D5: malformed frames, one named property each (rule in the header comment) */
     "PROC_FL_ZERO", "PROC_FL_SHORT", "PROC_FL_LONG", "PROC_FL_MAX", "PROC_LEN_MIN_MINUS_1",
     "PROC_HDR_ONLY", "APPLY_FL_ZERO", "APPLY_FL_SHORT", "APPLY_FL_LONG", "APPLY_FL_MAX",
     "APPLY_LEN_MIN_MINUS_1", "APPLY_HDR_ONLY", "APPLY_OVERSIZE",
+    /* E0 / E1: malformed EP fields, one named property each (rule in the header comment) */
+    "OTAR_LEN_ZERO(KEY_A)", "OTAR_LEN_LONG(KEY_A)", "OTAR_LEN_MAX(KEY_A)",
+    "ACTIVATE_KEY_LEN_ZERO(KEY_A)", "ACTIVATE_KEY_LEN_SHORT(KEY_A)",
+    "ACTIVATE_KEY_LEN_LONG(KEY_A)", "ACTIVATE_KEY_LEN_MAX(KEY_A)",
+    "DEACTIVATE_KEY_LEN_ZERO(KEY_A)", "DEACTIVATE_KEY_LEN_SHORT(KEY_A)",
+    "DEACTIVATE_KEY_LEN_LONG(KEY_A)", "DEACTIVATE_KEY_LEN_MAX(KEY_A)",
+    "DESTROY_KEY_LEN_ZERO(KEY_A)", "DESTROY_KEY_LEN_SHORT(KEY_A)",
+    "DESTROY_KEY_LEN_LONG(KEY_A)", "DESTROY_KEY_LEN_MAX(KEY_A)",
+    "REKEY_SA_LEN_ZERO(SPI_1,KEY_A)", "REKEY_SA_LEN_SHORT(SPI_1,KEY_A)",
+    "REKEY_SA_LEN_LONG(SPI_1,KEY_A)", "REKEY_SA_LEN_MAX(SPI_1,KEY_A)",
+    "PING_LEN_LONG", "PING_LEN_MAX",
+    "ACTIVATE_KEY_LIST_EMPTY(KEY_A)", "ACTIVATE_KEY_LIST_FULL(KEY_A)",
+    "DEACTIVATE_KEY_LIST_EMPTY(KEY_A)", "DEACTIVATE_KEY_LIST_FULL(KEY_A)",
+    "DESTROY_KEY_LIST_EMPTY(KEY_A)", "DESTROY_KEY_LIST_FULL(KEY_A)",
 };
 /* Only expressible on the authenticated carrier (SPI_MIN = 0 is then not the carrier). */
 static const char *CAPS_AUTH[] = {
@@ -250,6 +359,68 @@ static int carrier_auth;     /* AUTOSDLS_CARRIER=auth */
 static int enforce_sa_state; /* AUTOSDLS_SA_STATE=enforce */
 static int native_dialect;   /* AUTOSDLS_EP_DIALECT=native: CryptoLib <= 1.3.1 PID swap */
 static int afl_profile;      /* AUTOSDLS_PROFILE=afl: FECF + segment header on every channel */
+static int create_mirror;    /* AUTOSDLS_CREATE_SA=mirror: Create SA re-declares SPI_1's own shape */
+static int data_frame;       /* AUTOSDLS_FRAME: SUL_FRAME_TC or SUL_FRAME_TM */
+static int frame_aos;        /* AUTOSDLS_FRAME=aos: no data plane offered */
+static int dp_aead_mode;     /* AUTOSDLS_DP=aead: SPI_1 reshaped to AES-256-GCM (catalogue D9) */
+
+/* Data-plane symbols: everything data_plane_step handles. */
+static int is_data_plane(const char *base)
+{
+    return strncmp(base, "PROC_", 5) == 0 || strncmp(base, "APPLY_", 6) == 0 || strcmp(base, "CAPTURE_FRAME") == 0;
+}
+
+/* The data-plane symbols that name a TC-only field (frame-length field, segment header) or the TC
+ * channel layout: D4/D5 and the afl-profile ones. Not offered on tm (alphabet.txt "FRAME TYPE").
+ * D8 joins them for now: its rule is pinned to the TC AAD, the TM mint is future work. So does
+ * D9: the mapper's GCM mint (dp_aead.c) pins the same TC layout and AAD rule. */
+static const char *TC_ONLY[] = {
+    "PROC_FL_ZERO", "PROC_FL_SHORT", "PROC_FL_LONG", "PROC_FL_MAX", "PROC_LEN_MIN_MINUS_1", "PROC_HDR_ONLY",
+    "APPLY_FL_ZERO", "APPLY_FL_SHORT", "APPLY_FL_LONG", "APPLY_FL_MAX", "APPLY_LEN_MIN_MINUS_1", "APPLY_HDR_ONLY",
+    "APPLY_OVERSIZE", "PROC_BAD_FECF", "PROC_NO_FECF", "PROC_BAD_MAPID",
+    "PROC_VALID_KEY_A", "PROC_VALID_KEY_B",
+    "PROC_CT_BITFLIP", "PROC_IV_CHANGED", "PROC_IV_REUSED",
+};
+
+/* Sequence-number probes: they mutate a field the SA declares only under AUTOSDLS_DP=mac
+ * (shsnf 2). An AEAD SA has no SN field: its freshness contract is the IV window, which is
+ * what D9's PROC_IV_* family probes instead. */
+static const char *DP_MAC_ONLY[] = {
+    "PROC_REPLAYED_SN", "PROC_SN_OUT_OF_WINDOW", "PROC_FUTURE_SN",
+    "PROC_SN_WINDOW_EDGE", "PROC_SN_ZERO", "PROC_SN_MAX", "PROC_SN_PREVIOUS",
+};
+
+/* The AEAD-property probes of D9: the frame they mutate exists only under AUTOSDLS_DP=aead. */
+static const char *DP_AEAD_ONLY[] = {
+    "PROC_CT_BITFLIP", "PROC_IV_CHANGED", "PROC_IV_REUSED",
+};
+
+/* Whether this run's frame type / protection shape offers `sym` (CAPS and STEP agree on it).
+ * aos offers no data plane at all; the DP shape filter applies on tc and tm alike; TC_ONLY
+ * applies on tm only (tc offers every data-plane symbol its shape allows). */
+static int offered(const char *sym)
+{
+    if (frame_aos)
+        return !is_data_plane(sym);
+    if (dp_aead_mode)
+    {
+        for (size_t i = 0; i < sizeof DP_MAC_ONLY / sizeof DP_MAC_ONLY[0]; i++)
+            if (strcmp(sym, DP_MAC_ONLY[i]) == 0)
+                return 0;
+    }
+    else
+    {
+        for (size_t i = 0; i < sizeof DP_AEAD_ONLY / sizeof DP_AEAD_ONLY[0]; i++)
+            if (strcmp(sym, DP_AEAD_ONLY[i]) == 0)
+                return 0;
+    }
+    if (data_frame == SUL_FRAME_TC)
+        return 1;
+    for (size_t i = 0; i < sizeof TC_ONLY / sizeof TC_ONLY[0]; i++)
+        if (strcmp(sym, TC_ONLY[i]) == 0)
+            return 0;
+    return 1;
+}
 
 /* The channel layout of every frame this run builds; main() sets it from afl_profile. MAP ID 0 =
  * TYPE_TC, the value the SAs' gvcid_blk.mapid is bound with (PROC_BAD_MAPID probes one past it). */
@@ -323,10 +494,25 @@ static int parse_symbol(const char *sym, char *base, size_t base_cap, char param
     return n;
 }
 
-/* Managed parameters for Create SA, identical to the prototype's _CREATE_SA_PARAMS. */
+/* Managed parameters for Create SA.
+ * prototype (default): the AALpy prototype's _CREATE_SA_PARAMS - encryption + authentication,
+ *   12-byte IV, no sequence-number field, cipher suites 0, no authentication bit mask. That is not
+ *   SPI_1's configured shape (sul_shim.c shape_auth_only), so after CREATE_SA(SPI_1) the data
+ *   plane cannot mint for the SA and every PROC_* symbol delivers an unset-MAC frame.
+ * mirror (AUTOSDLS_CREATE_SA=mirror, 2026-10-16): the configured shape as the operator would
+ *   declare it: CMAC-AES256 with no IV and a 2-byte SN/ARSN = 1, or authenticated
+ *   AES-256-GCM with a 12-byte IV and no SN/ARSN when AUTOSDLS_DP=aead; both have a
+ *   16-byte MAC, window DATA_ARSNW, and an all-ones mask of 96 bytes. The configured
+ *   mask is ABM_SIZE (1786) bytes, more than a Create SA PDU in a 256-byte frame can carry, so
+ *   the mirror mask is large enough for the authenticated prefix: the whole MAC-only frame
+ *   (payload <= 64 + 20 bytes of SPI, SN and MAC = 84), or the AEAD header through the IV.
+ *   Its 96 bytes keep both shapes inside the 128-byte directive buffers. Unsound for D4/D5,
+ *   whose frames may be longer. Whatever the SUT makes of these fields is its behaviour, not the harness's. */
 static int create_sa_payload(uint8_t *out, size_t cap)
 {
     static const uint8_t zero = 0x00, iv[12] = {0}, window = 0x05;
+    if (create_mirror)
+        return ep_create_sa_mirror_payload(dp_aead_mode, out, cap);
     ep_create_sa_params p = {
         .encryption_service = 1, .authentication_service = 1,
         .iv_field_len = 12, .sn_field_len = 0, .pl_field_len = 0, .mac_field_len = 16,
@@ -351,7 +537,7 @@ static int tc_frame(const uint8_t *body, size_t n, uint16_t scid, uint8_t vcid, 
 }
 
 /* Fill a harness-built frame's FECF placeholder: CryptoLib compares Crypto_Calc_FECF over the frame
- * minus the trailer with the last two bytes. ApplySecurity inputs skip this — the library computes
+ * minus the trailer with the last two bytes. ApplySecurity inputs skip this - the library computes
  * its own over the encrypted frame. */
 static void fill_fecf(uint8_t *frame, int flen)
 {
@@ -368,9 +554,11 @@ static void fill_fecf(uint8_t *frame, int flen)
  * runs before MAC verification, so flipping it would answer INVALID_FECF, not a MAC error).
  * MAC-mutation symbols flip this byte and then recompute the FECF: the field they name is the
  * MAC, every other integrity field stays valid. */
+static size_t data_trailer_len(void); /* data plane section below */
+
 static size_t last_mac_byte(int flen)
 {
-    return (size_t)flen - 1 - ep_tc_trailer_len(&g_tc_layout);
+    return (size_t)flen - 1 - data_trailer_len();
 }
 
 /* Send one EP PDU over the run's carrier. Returns CryptoLib's status. */
@@ -381,7 +569,7 @@ static int32_t send_pdu(const uint8_t *pdu, int plen, carrier_variant v)
     {
         if (v != CARRIER_VALID)
             return -1; /* unreachable: not in CAPS */
-        uint8_t body[2 + 128];
+        uint8_t body[2 + SUL_MAX_FRAME_SIZE]; /* E1 LIST_FULL fills the frame */
         body[0] = (uint8_t)(CLEAR_CARRIER_SPI >> 8);
         body[1] = (uint8_t)(CLEAR_CARRIER_SPI & 0xFF);
         if (plen > 0)
@@ -417,43 +605,114 @@ static int32_t send_pdu(const uint8_t *pdu, int plen, carrier_variant v)
 /* --- data plane (batch D) ---------------------------------------------------------------- */
 
 #define DATA_FRAME_CAP   256
-#define TC_HDR_LEN       ep_tc_hdr_len(&g_tc_layout) /* primary header + [segment header] */
-#define DATA_MAC_LEN     16                       /* sa[14].stmacf_len */
-#define DATA_SN_OFF      (TC_HDR_LEN + 2)         /* SPI, then the 2-byte transmitted ARSN */
+#define DATA_MAC_LEN     16                       /* sa[14].stmacf_len: MAC bytes under mac, GCM tag under aead */
+#define DATA_SN_OFF      (DATA_HDR_LEN + 2)       /* SPI, then the 2-byte transmitted ARSN */
+#define DATA_IV_LEN      SUL_IV_LEN               /* aead: the 12-byte IV slot, same offset as the SN */
 #define DATA_FUTURE_JUMP 4096                     /* PROC_FUTURE_SN: "far in the future" */
+
+/* The security header the SA's shape declares: SPI + SN (mac) or SPI + IV (aead). */
+static size_t data_sec_len(void)
+{
+    return 2 + (dp_aead_mode ? DATA_IV_LEN : 2);
+}
 
 /* User data of the protected frame. Must not start 0x19 0x80 (CryptoLib's EP APID) or
  * ProcessSecurity would parse it as an SDLS command packet after accepting it. */
 static const uint8_t DATA_PAYLOAD[8] = {0xC0, 0xFF, 0xEE, 0x01, 0x02, 0x03, 0x04, 0x05};
 
+/* Bytes before the security header of a data-plane frame: TC primary + [segment header], or the TM
+ * primary header. */
+static size_t data_hdr_len(void)
+{
+    return data_frame == SUL_FRAME_TM ? EP_TM_PRIMARY_HDR_LEN : ep_tc_hdr_len(&g_tc_layout);
+}
+#define DATA_HDR_LEN data_hdr_len()
+
+/* Bytes after the MAC: the TC FECF under the afl profile; none on the TM data channels. */
+static size_t data_trailer_len(void)
+{
+    return data_frame == SUL_FRAME_TM ? 0 : ep_tc_trailer_len(&g_tc_layout);
+}
+
+/* fill_fecf for a data-plane frame (TM data channels have no FECF). */
+static void data_fill_fecf(uint8_t *frame, int flen)
+{
+    if (data_frame != SUL_FRAME_TM)
+        fill_fecf(frame, flen);
+}
+
+/* A TM data-plane frame of the fixed managed length: header, then `body` (SPI | SN | data), the rest
+ * of the data field and the MAC slot zero. */
+static int tm_data_frame(uint16_t spi, uint16_t sn, uint16_t scid, uint8_t vcid, uint8_t *out, size_t cap)
+{
+    uint8_t body[2 + 2 + sizeof DATA_PAYLOAD];
+    body[0] = (uint8_t)(spi >> 8);
+    body[1] = (uint8_t)(spi & 0xFF);
+    body[2] = (uint8_t)(sn >> 8);
+    body[3] = (uint8_t)(sn & 0xFF);
+    memcpy(body + 4, DATA_PAYLOAD, sizeof DATA_PAYLOAD);
+    return ep_tm_frame(body, sizeof body, scid, vcid, SUL_TM_FRAME_LEN, out, cap);
+}
+
 static uint8_t g_applied[DATA_FRAME_CAP]; /* last successful apply output, until PROC_VALID consumes it */
 static int     g_applied_len = 0;
+static int     g_applied_key_id = -1;
+static uint8_t g_applied_key[64];
+static int     g_applied_key_len = 0;
 static uint8_t g_saved[DATA_FRAME_CAP];
 static int     g_saved_len = 0;
+static uint8_t g_captured[DATA_FRAME_CAP];
+static int     g_captured_len = 0;
 static uint16_t g_tx_sn = 2; /* receiver starts at 1; only RESET resets the sender */
 
 /* The unprotected TC frame ApplySecurity is given: primary header on a channel + user data. Under
- * the afl profile it carries the segment header and the FECF placeholder the library fills in. */
+ * the afl profile it carries the segment header and the FECF placeholder the library fills in.
+ * On tm: the full-length frame with zeroed SPI / SN slots, the data where the security header ends
+ * and a zero MAC slot (TM ApplySecurity writes the security fields in place). */
 static int data_plain(uint16_t scid, uint8_t vcid, uint8_t *out, size_t cap)
 {
+    if (data_frame == SUL_FRAME_TM)
+        return tm_data_frame(0, 0, scid, vcid, out, cap);
     return tc_frame(DATA_PAYLOAD, sizeof DATA_PAYLOAD, scid, vcid, out, cap);
 }
 
 /* Mint the SPI_1 frame with sequence number sn. Frame length, or ApplySecurity's status. */
-static int32_t mint_data(uint16_t sn, uint8_t *out, size_t cap)
+static int32_t mint_data_as(uint16_t sn, int sender_view, uint8_t *out, size_t cap)
 {
-    uint8_t plain[64];
+    uint8_t plain[DATA_FRAME_CAP];
     int n = data_plain(SUL_DATA_SCID, SUL_DATA_VCID, plain, sizeof plain);
     if (n < 0)
         return -1;
-    return sul_mint_frame(TARGET_SPI, plain, n, sn, out, cap);
+    return sul_mint_data_frame(plain, n, sn, sender_view, out, cap);
 }
 
-/* The layout ApplySecurity would produce for SPI_1 (header, SPI, ARSN, data, MAC) with the MAC left
- * unset: what ProcessSecurity is fed when the SUT itself will not mint (SA not Operational, key not
- * Active, no authentication mask), so that it answers with its own reason instead of a REFUSED. */
+static int32_t mint_data(uint16_t sn, uint8_t *out, size_t cap)
+{
+    return mint_data_as(sn, 0, out, cap);
+}
+
+/* The layout ApplySecurity would produce for SPI_1 (header, SPI, ARSN or IV, data, MAC) with the
+ * MAC left unset: what ProcessSecurity is fed when the SUT itself will not mint (SA not
+ * Operational, key not Active, no authentication mask), so that it answers with its own reason
+ * instead of a REFUSED. Under aead the unset trailer is a zero GCM tag and the IV slot is zero
+ * bytes: whichever reason the SUT gives for refusing it is its own. */
 static int template_data(uint16_t sn, uint8_t *out, size_t cap)
 {
+    if (data_frame == SUL_FRAME_TM)
+        return tm_data_frame(TARGET_SPI, sn, SUL_DATA_SCID, SUL_DATA_VCID, out, cap);
+    if (dp_aead_mode)
+    {
+        uint8_t body[2 + DATA_IV_LEN + sizeof DATA_PAYLOAD + DATA_MAC_LEN];
+        body[0] = (uint8_t)(TARGET_SPI >> 8);
+        body[1] = (uint8_t)(TARGET_SPI & 0xFF);
+        memset(body + 2, 0, DATA_IV_LEN); /* IV zeros: the tag is unset, the IV value cannot matter */
+        memcpy(body + 2 + DATA_IV_LEN, DATA_PAYLOAD, sizeof DATA_PAYLOAD);
+        memset(body + 2 + DATA_IV_LEN + sizeof DATA_PAYLOAD, 0, DATA_MAC_LEN);
+        int flen = tc_frame(body, sizeof body, SUL_DATA_SCID, SUL_DATA_VCID, out, cap);
+        if (flen > 0)
+            data_fill_fecf(out, flen);
+        return flen;
+    }
     uint8_t body[2 + 2 + sizeof DATA_PAYLOAD + DATA_MAC_LEN];
     body[0] = (uint8_t)(TARGET_SPI >> 8);
     body[1] = (uint8_t)(TARGET_SPI & 0xFF);
@@ -463,7 +722,7 @@ static int template_data(uint16_t sn, uint8_t *out, size_t cap)
     memset(body + 4 + sizeof DATA_PAYLOAD, 0, DATA_MAC_LEN);
     int flen = tc_frame(body, sizeof body, SUL_DATA_SCID, SUL_DATA_VCID, out, cap);
     if (flen > 0)
-        fill_fecf(out, flen); /* harness-built frame: the FECF is ours to compute, the MAC stays unset */
+        data_fill_fecf(out, flen); /* harness-built frame: the FECF is ours to compute, the MAC stays unset */
     return flen;
 }
 
@@ -485,10 +744,11 @@ static uint16_t data_sn(sn_variant v)
     }
 }
 
-/* A frame ProcessSecurity can be handed: minted with sn, else the unset-MAC template. */
+/* A frame ProcessSecurity can be handed: minted with sn, else the unset-MAC template. On tm it is
+ * minted from the sender's side (header comment, Frame type). */
 static int minted_or_template(uint16_t sn, uint8_t *out, size_t cap)
 {
-    int32_t flen = mint_data(sn, out, cap);
+    int32_t flen = mint_data_as(sn, data_frame == SUL_FRAME_TM, out, cap);
     return flen > 0 ? (int)flen : template_data(sn, out, cap);
 }
 
@@ -501,12 +761,13 @@ static int sn_fresh(uint16_t sn)
 }
 
 /* D4/D5 structural minima (the header comment's M): every header and trailer the SA/channel
- * declares, empty data. Receive: the secured frame ProcessSecurity parses (SPI_1 is
- * authentication-only: SPI 2 + ARSN 2 + MAC 16). Transmit: the plaintext ApplySecurity is given
- * (headers + FECF only; the security header is inserted, not delivered). */
+ * declares, empty data. Receive: the secured frame ProcessSecurity parses (SPI_1: SPI 2 + the
+ * SN 2 of the mac shape or the IV 12 of the aead shape, then the 16-byte MAC/tag). Transmit:
+ * the plaintext ApplySecurity is given (headers + FECF only; the security header is inserted,
+ * not delivered). */
 static size_t data_min_frame(void)
 {
-    return ep_tc_hdr_len(&g_tc_layout) + 2 + 2 + DATA_MAC_LEN + ep_tc_trailer_len(&g_tc_layout);
+    return ep_tc_hdr_len(&g_tc_layout) + data_sec_len() + DATA_MAC_LEN + ep_tc_trailer_len(&g_tc_layout);
 }
 
 static size_t plain_min_frame(void)
@@ -514,20 +775,93 @@ static size_t plain_min_frame(void)
     return ep_tc_hdr_len(&g_tc_layout) + ep_tc_trailer_len(&g_tc_layout);
 }
 
+static int applied_key_matches(void)
+{
+    uint8_t key[sizeof g_applied_key];
+    int id = sul_sa_auth_key_id(TARGET_SPI);
+    if (id < 0 || id != g_applied_key_id || g_applied_key_len <= 0)
+        return 0;
+    int len = sul_key_value((uint16_t)id, key, sizeof key);
+    return len == g_applied_key_len && memcmp(key, g_applied_key, (size_t)len) == 0;
+}
+
 /* The valid frame the mutations start from: the last applied one while it is unconsumed AND still
- * fresh for the receiver, else a freshly minted one. PROC_SAVED delivers the applied bytes without
+ * fresh for the receiver and authenticated with its current key, else a freshly minted one. PROC_SAVED delivers the applied bytes without
  * consuming them and the D2 boundary probes move the receiver ARSN, so an unconsumed applied frame
  * can already be a replay; reusing it would break PROC_VALID's contract (never a replay) and turn
- * DP-0 into a false positive. */
+ * DP-0 into a false positive. Under aead there is no sequence number to check: the frame is
+ * minted and the stored IV synced to one-behind it (sul_iv_lag), the receiver-side equivalent of
+ * a fresh SN; the caller's mutation decides whether the sync stays honest. */
 static int valid_frame(uint8_t *out, size_t cap)
 {
-    if ((size_t)g_applied_len > DATA_SN_OFF + 1 && (size_t)g_applied_len <= cap
-        && sn_fresh((uint16_t)((g_applied[DATA_SN_OFF] << 8) | g_applied[DATA_SN_OFF + 1])))
+    if (!dp_aead_mode)
     {
-        memcpy(out, g_applied, (size_t)g_applied_len);
-        return g_applied_len;
+        if ((size_t)g_applied_len > DATA_SN_OFF + 1 && (size_t)g_applied_len <= cap
+            && applied_key_matches()
+            && sn_fresh((uint16_t)((g_applied[DATA_SN_OFF] << 8) | g_applied[DATA_SN_OFF + 1])))
+        {
+            memcpy(out, g_applied, (size_t)g_applied_len);
+            return g_applied_len;
+        }
+        return minted_or_template(data_sn(SN_NEXT), out, cap);
     }
-    return minted_or_template(data_sn(SN_NEXT), out, cap);
+    int32_t r = mint_data_as(data_sn(SN_NEXT), data_frame == SUL_FRAME_TM, out, cap);
+    if (r <= 0)
+        return template_data(data_sn(SN_NEXT), out, cap); /* no sync: the SUT answers its own reason */
+    if (r > (int32_t)(DATA_SN_OFF + DATA_IV_LEN))
+        sul_iv_lag(TARGET_SPI, out, (size_t)DATA_SN_OFF);
+    return (int)r;
+}
+
+/* D8 (rule dated 2026-11-04, header comment): the mapper's own mint for the per-key symbols.
+ * The SPI_1 layout with a fresh SN, the MAC computed by dp_mac.c under the named key id's
+ * current ring material: which key actually protects the traffic is then the SUT's answer to
+ * give, not the mint's. Never consumes g_applied (that frame is the SUT's mint under akid).
+ * Under aead the mint is dp_aead.c GCM: IV one-past the stored value (in-window by
+ * construction), AAD the frame prefix through the IV, ciphertext the payload, tag appended
+ * (crypto_tc.c:430-478), then the same sul_iv_lag sync valid_frame does. */
+static int keyed_valid_frame(uint16_t key_id, uint8_t *out, size_t cap)
+{
+    int flen = template_data(data_sn(SN_NEXT), out, cap);
+    if (flen <= 0)
+        return flen;
+    uint8_t key[64];
+    if (sul_key_value(key_id, key, sizeof key) != 32)
+        return flen; /* no ring entry: the unset-MAC frame, the SUT answers its own reason */
+    if (dp_aead_mode)
+    {
+        uint8_t iv[DATA_IV_LEN];
+        if (sul_sa_iv_copy(TARGET_SPI, iv, sizeof iv) != DATA_IV_LEN)
+            return flen; /* no stored IV to be in window against: deliver the unset frame */
+        int k = DATA_IV_LEN - 1; /* stored IV + 1, big-endian */
+        do
+        {
+            if (iv[k] != 0xFF)
+            {
+                iv[k]++;
+                break;
+            }
+            iv[k] = 0;
+        } while (--k >= 0);
+        memcpy(out + DATA_SN_OFF, iv, DATA_IV_LEN);
+        size_t aad_len = (size_t)DATA_SN_OFF + DATA_IV_LEN; /* the frame prefix through the IV */
+        size_t pt_off  = aad_len, pt_len = sizeof DATA_PAYLOAD;
+        uint8_t tag[DATA_MAC_LEN];
+        if (dp_gcm_aes(key, 32, iv, sizeof iv, out, aad_len, out + pt_off, pt_len,
+                       out + pt_off, tag, sizeof tag) != 0)
+            return flen; /* mint failed: same unset-trailer delivery, never a REFUSED */
+        memcpy(out + pt_off + pt_len, tag, sizeof tag);
+        data_fill_fecf(out, flen); /* the tag is ours, so the FECF is recomputed over it */
+        sul_iv_lag(TARGET_SPI, out, (size_t)DATA_SN_OFF);
+        return flen;
+    }
+    size_t aad_len = (size_t)flen - data_trailer_len() - DATA_MAC_LEN;
+    uint8_t mac[DATA_MAC_LEN];
+    if (dp_cmac_aes(key, 32, out, aad_len, mac, sizeof mac) != 0)
+        return flen; /* mint failed: same unset-MAC delivery, never a REFUSED */
+    memcpy(out + aad_len, mac, sizeof mac);
+    data_fill_fecf(out, flen); /* the MAC is ours, so the FECF is recomputed over it */
+    return flen;
 }
 
 /* Returns 1 with *code set when `base` is a data-plane symbol, 0 otherwise. Never refuses. */
@@ -535,12 +869,25 @@ static int data_plane_step(const char *base, int32_t *code)
 {
     uint8_t frame[DATA_FRAME_CAP];
     int     flen;
+    if (strcmp(base, "CAPTURE_FRAME") == 0)
+    {
+        g_captured_len = g_saved_len;
+        memcpy(g_captured, g_saved, (size_t)g_captured_len);
+        *code = g_captured_len > 0 ? 0 : STATUS_NO_FRAME;
+        return 1;
+    }
+    if (strcmp(base, "PROC_CAPTURED") == 0)
+    {
+        memcpy(frame, g_captured, (size_t)g_captured_len);
+        *code = g_captured_len > 0 ? sul_data_process_frame(frame, g_captured_len) : STATUS_NO_FRAME;
+        return 1;
+    }
     if (strcmp(base, "APPLY_VALID") == 0 || strcmp(base, "APPLY_TX_VALID") == 0)
     {
         int32_t r;
         if (strcmp(base, "APPLY_TX_VALID") == 0)
         {
-            uint8_t plain[64];
+            uint8_t plain[DATA_FRAME_CAP];
             int n = data_plain(SUL_DATA_SCID, SUL_DATA_VCID, plain, sizeof plain);
             r = n < 0 ? -1 : sul_transmit_frame(plain, n, &g_tx_sn, frame, sizeof frame);
         }
@@ -550,6 +897,9 @@ static int data_plane_step(const char *base, int32_t *code)
         {
             memcpy(g_applied, frame, (size_t)r);
             g_applied_len = (int)r;
+            g_applied_key_id = sul_sa_auth_key_id(TARGET_SPI);
+            g_applied_key_len = g_applied_key_id < 0 ? -1
+                : sul_key_value((uint16_t)g_applied_key_id, g_applied_key, sizeof g_applied_key);
             memcpy(g_saved, frame, (size_t)r);
             g_saved_len = (int)r;
             *code = 0;
@@ -560,9 +910,9 @@ static int data_plane_step(const char *base, int32_t *code)
     }
     if (strcmp(base, "APPLY_NO_ACTIVE_SA") == 0)
     {
-        uint8_t plain[64];
+        uint8_t plain[DATA_FRAME_CAP];
         int n = data_plain(SUL_NOSA_SCID, SUL_NOSA_VCID, plain, sizeof plain);
-        int32_t r = n < 0 ? -1 : sul_apply_frame(plain, n, frame, sizeof frame);
+        int32_t r = n < 0 ? -1 : sul_data_apply_frame(plain, n, frame, sizeof frame);
         *code = r > 0 ? 0 : r;
         return 1;
     }
@@ -616,7 +966,7 @@ static int data_plane_step(const char *base, int32_t *code)
     {
         /* ProcessSecurity may modify its input; each delivery gets identical original bytes. */
         memcpy(frame, g_saved, (size_t)g_saved_len);
-        *code = g_saved_len > 0 ? sul_send_frame(frame, g_saved_len) : STATUS_NO_FRAME;
+        *code = g_saved_len > 0 ? sul_data_process_frame(frame, g_saved_len) : STATUS_NO_FRAME;
         return 1;
     }
     if (strcmp(base, "PROC_VALID") == 0)
@@ -624,13 +974,17 @@ static int data_plane_step(const char *base, int32_t *code)
         flen = valid_frame(frame, sizeof frame);
         g_applied_len = 0; /* consumed: the next PROC_VALID is a fresh frame, not a replay */
     }
+    else if (strcmp(base, "PROC_VALID_KEY_A") == 0)
+        flen = keyed_valid_frame(KEY_A_ID, frame, sizeof frame);
+    else if (strcmp(base, "PROC_VALID_KEY_B") == 0)
+        flen = keyed_valid_frame(KEY_B_ID, frame, sizeof frame);
     else if (strcmp(base, "PROC_BAD_MAC") == 0)
     {
         flen = valid_frame(frame, sizeof frame);
         if (flen > 0)
         {
             ep_flip_byte(frame, last_mac_byte(flen)); /* last MAC byte, before any FECF */
-            fill_fecf(frame, flen);                   /* names the MAC, so the FECF is recomputed */
+            data_fill_fecf(frame, flen);              /* names the MAC, so the FECF is recomputed */
         }
     }
     else if (strcmp(base, "PROC_BAD_SPI") == 0)
@@ -638,8 +992,10 @@ static int data_plane_step(const char *base, int32_t *code)
         flen = valid_frame(frame, sizeof frame);
         if (flen > 0)
         {
-            frame[TC_HDR_LEN]     = (uint8_t)(UNBOUND_SPI >> 8);
-            frame[TC_HDR_LEN + 1] = (uint8_t)(UNBOUND_SPI & 0xFF);
+            /* 60000 = 0xEA60: its low byte (96) is past the table too, so CryptoLib 1.3.1's TM path,
+             * which reads the SPI into a uint8_t, still sees an unbound SPI, not SPI_1 */
+            frame[DATA_HDR_LEN]     = (uint8_t)(UNBOUND_SPI >> 8);
+            frame[DATA_HDR_LEN + 1] = (uint8_t)(UNBOUND_SPI & 0xFF);
         }
     }
     else if (strcmp(base, "PROC_WRONG_KEYSTATE") == 0)
@@ -647,8 +1003,8 @@ static int data_plane_step(const char *base, int32_t *code)
         flen = valid_frame(frame, sizeof frame);
         if (flen > 0)
         {
-            frame[TC_HDR_LEN]     = (uint8_t)(SUL_WRONGKEY_SPI >> 8);
-            frame[TC_HDR_LEN + 1] = (uint8_t)(SUL_WRONGKEY_SPI & 0xFF);
+            frame[DATA_HDR_LEN]     = (uint8_t)(SUL_WRONGKEY_SPI >> 8);
+            frame[DATA_HDR_LEN + 1] = (uint8_t)(SUL_WRONGKEY_SPI & 0xFF);
         }
     }
     else if (strcmp(base, "PROC_TRUNCATED") == 0)
@@ -656,8 +1012,9 @@ static int data_plane_step(const char *base, int32_t *code)
         flen = valid_frame(frame, sizeof frame);
         if (flen > 0)
         {
-            flen = DATA_SN_OFF + 2; /* header + security header, no data, no trailer */
-            ep_tc_set_frame_len(frame, (size_t)flen);
+            flen = (int)DATA_SN_OFF + (dp_aead_mode ? DATA_IV_LEN : 2); /* header + security header (SN or IV), no data, no trailer */
+            if (data_frame != SUL_FRAME_TM)
+                ep_tc_set_frame_len(frame, (size_t)flen); /* TM has no frame-length field */
         }
     }
     /* --- D4: the valid frame of valid_frame(), one named property mutated (R1/R2/R3/R4).
@@ -736,9 +1093,69 @@ static int data_plane_step(const char *base, int32_t *code)
         flen = minted_or_template(data_sn(SN_PAST_WINDOW), frame, sizeof frame);
     else if (strcmp(base, "PROC_FUTURE_SN") == 0)
         flen = minted_or_template(data_sn(SN_FAR), frame, sizeof frame);
+    /* --- D9: the valid frame of valid_frame() under aead, one AEAD property mutated each
+     * (rule dated 2026-11-06, header comment). valid_frame has already synced the stored IV
+     * one-behind the frame, so the verdicts name exactly one property. --- */
+    else if (strcmp(base, "PROC_CT_BITFLIP") == 0)
+    {
+        flen = valid_frame(frame, sizeof frame);
+        if (flen > (int)(DATA_SN_OFF + DATA_IV_LEN + 1))
+        {
+            ep_flip_byte(frame, (size_t)DATA_SN_OFF + DATA_IV_LEN); /* first ciphertext byte */
+            data_fill_fecf(frame, flen); /* named the ciphertext, so every other integrity field is recomputed */
+        }
+    }
+    else if (strcmp(base, "PROC_IV_CHANGED") == 0)
+    {
+        flen = valid_frame(frame, sizeof frame);
+        if (flen > (int)(DATA_SN_OFF + DATA_IV_LEN))
+        {
+            ep_flip_byte(frame, (size_t)DATA_SN_OFF); /* one IV byte, tag and fields intact */
+            data_fill_fecf(frame, flen);
+            /* the IV moved, so the freshness sync follows it (the contract is IV integrity, not replay) */
+            sul_iv_lag(TARGET_SPI, frame, (size_t)DATA_SN_OFF);
+        }
+    }
+    else if (strcmp(base, "PROC_IV_REUSED") == 0)
+    {
+        /* The nonce-reuse probe: a DISTINCT frame minted by the mapper (dp_aead.c) under the
+         * same key and the very IV the receiver stores, delivered WITHOUT sync: the window is
+         * the only thing that can refuse it, which is the question being asked. Key = the SA's
+         * current ekid material (the ring id the receiver honours is what D8 asks about). */
+        uint16_t ekid = sul_sa_enc_key_id(TARGET_SPI);
+        uint8_t key[64], iv[DATA_IV_LEN];
+        flen = 0;
+        if (sul_key_value(ekid, key, sizeof key) == 32
+            && sul_sa_iv_copy(TARGET_SPI, iv, sizeof iv) == DATA_IV_LEN)
+        {
+            flen = template_data(0, frame, sizeof frame);
+            if (flen > (int)(DATA_SN_OFF + DATA_IV_LEN + (int)sizeof DATA_PAYLOAD))
+            {
+                memcpy(frame + DATA_SN_OFF, iv, DATA_IV_LEN); /* IV = the stored one, exactly */
+                size_t aad_len = (size_t)DATA_SN_OFF + DATA_IV_LEN;
+                uint8_t tag[DATA_MAC_LEN], pt[sizeof DATA_PAYLOAD];
+                memcpy(pt, frame + aad_len, sizeof pt);
+                /* distinct plaintext: NOT the payload valid_frame just used */
+                for (size_t i = 0; i < sizeof pt; i++)
+                    pt[i] ^= 0xA5;
+                if (dp_gcm_aes(key, 32, iv, sizeof iv, frame, aad_len, pt, sizeof pt,
+                               frame + aad_len, tag, sizeof tag) == 0)
+                {
+                    memcpy(frame + aad_len + sizeof pt, tag, sizeof tag);
+                    data_fill_fecf(frame, flen);
+                }
+                else
+                    flen = 0; /* mint failed: no frame, the SUT answers nothing (never a REFUSED) */
+            }
+            else
+                flen = 0;
+        }
+        else
+            flen = 0; /* no stored IV / no ring entry: nothing to reuse, deliver nothing */
+    }
     else
         return 0;
-    *code = flen > 0 ? sul_send_frame(frame, flen) : -1;
+    *code = flen > 0 ? sul_data_process_frame(frame, flen) : -1;
     return 1;
 }
 
@@ -750,7 +1167,7 @@ static int data_plane_step(const char *base, int32_t *code)
 static int build_sa_directive(int pid, uint16_t spi, uint16_t key_id, const uint8_t *val, size_t val_len,
                               uint8_t *out, size_t cap)
 {
-    uint8_t payload[64];
+    uint8_t payload[128]; /* Create SA under AUTOSDLS_CREATE_SA=mirror carries a 96-byte mask */
     int plen = 0;
     if (pid == EP_PID_CREATE_SA)
     {
@@ -779,13 +1196,13 @@ static int build_sa_directive(int pid, uint16_t spi, uint16_t key_id, const uint
 }
 
 /* Build a valid OTAR of KEY_A under the master key. Returns the PDU length or -1. */
-static int build_otar(uint16_t key_id, uint8_t *out, size_t cap)
+static int build_otar(uint16_t key_id, uint8_t fill, uint8_t *out, size_t cap)
 {
     static const uint8_t iv[EP_OTAR_IV_LEN] = {0}; /* fixed: determinism over hygiene */
     uint8_t block[2 + EP_OTAR_KEY_LEN], ct[2 + EP_OTAR_KEY_LEN], tag[EP_OTAR_TAG_LEN];
     block[0] = (uint8_t)(key_id >> 8);
     block[1] = (uint8_t)(key_id & 0xFF);
-    memset(block + 2, 0x5A, EP_OTAR_KEY_LEN);
+    memset(block + 2, fill, EP_OTAR_KEY_LEN);
     if (sul_aead_encrypt(MASTER_KEY_ID, iv, block, sizeof block, ct, tag) != 0)
         return -1;
     return ep_otar(MASTER_KEY_ID, iv, ct, sizeof ct, tag, EP_LEN_UNIT, out, cap);
@@ -836,17 +1253,69 @@ static int bind_params(char params[][32], int n, binding *b, const char **reason
     return 1;
 }
 
+/* E0 / E1 (header comment): the field mutation a symbol's suffix names, applied to the valid PDU
+ * of the subject left in base. */
+typedef enum { EPF_NONE, EPF_LEN_ZERO, EPF_LEN_SHORT, EPF_LEN_LONG, EPF_LEN_MAX, EPF_LIST_EMPTY, EPF_LIST_FULL } ep_field_mutation;
+
+/* Strip an E0/E1 suffix off base ("ACTIVATE_KEY_LEN_ZERO" -> "ACTIVATE_KEY", EPF_LEN_ZERO). */
+static ep_field_mutation strip_field_mutation(char *base)
+{
+    static const struct { const char *suffix; ep_field_mutation m; } t[] = {
+        {"_LEN_ZERO", EPF_LEN_ZERO}, {"_LEN_SHORT", EPF_LEN_SHORT}, {"_LEN_LONG", EPF_LEN_LONG},
+        {"_LEN_MAX", EPF_LEN_MAX}, {"_LIST_EMPTY", EPF_LIST_EMPTY}, {"_LIST_FULL", EPF_LIST_FULL},
+    };
+    size_t blen = strlen(base);
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
+    {
+        size_t slen = strlen(t[i].suffix);
+        if (blen > slen && strcmp(base + blen - slen, t[i].suffix) == 0)
+        {
+            base[blen - slen] = '\0';
+            return t[i].m;
+        }
+    }
+    return EPF_NONE;
+}
+
+/* The authenticated carrier's SN and MAC (sul_shim.c shape_auth_only: 2-byte ARSN, CMAC/16). */
+#define CARRIER_SN_LEN  2
+#define CARRIER_MAC_LEN 16
+
+/* The longest EP PDU the run's carrier frame can hold within SUL_MAX_FRAME_SIZE. */
+static size_t ep_pdu_capacity(void)
+{
+    size_t overhead = ep_tc_hdr_len(&g_tc_layout) + 2 /* SPI */ + ep_tc_trailer_len(&g_tc_layout);
+    if (carrier_auth)
+        overhead += CARRIER_SN_LEN + CARRIER_MAC_LEN;
+    return SUL_MAX_FRAME_SIZE - overhead;
+}
+
+/* E1: a key-list directive with `count` copies of key_id, length field consistent. */
+static int build_key_list(uint8_t pid, uint16_t key_id, size_t count, uint8_t *out, size_t cap)
+{
+    uint8_t data[SUL_MAX_FRAME_SIZE];
+    if (2 * count > sizeof data)
+        return -1;
+    for (size_t i = 0; i < count; i++)
+    {
+        data[2 * i]     = (uint8_t)(key_id >> 8);
+        data[2 * i + 1] = (uint8_t)(key_id & 0xFF);
+    }
+    return ep_tlv(EP_SG_KEY_MGMT, pid, data, 2 * count, ep_len_value(2 * count, EP_LEN_UNIT), out, cap);
+}
+
 /* Returns 1 with *code set for STATUS, 0 with *reason set for REFUSED. */
 static int do_step(const char *sym, int32_t *code, const char **reason)
 {
     char base[64], params[4][32];
-    uint8_t pdu[128];
+    uint8_t pdu[SUL_MAX_FRAME_SIZE];
     int n = parse_symbol(sym, base, sizeof base, params, 4);
     if (n < 0)
     {
         *reason = "unparseable symbol";
         return 0;
     }
+    ep_field_mutation fm = strip_field_mutation(base);
     binding b = {TARGET_SPI, KEY_A_ID, NULL, 0};
     if (!bind_params(params, n, &b, reason))
         return 0;
@@ -855,8 +1324,38 @@ static int do_step(const char *sym, int32_t *code, const char **reason)
     carrier_variant cv = CARRIER_VALID;
     int plen = -1;
 
-    /* --- D: data plane on SPI_1 --- */
-    if (n == 0 && data_plane_step(base, code))
+    /* --- E0 / E1: only the subjects the rule names --- */
+    if (fm != EPF_NONE)
+    {
+        int keylist = ep_key_mgmt_pid(base) >= 0 && strcmp(base, "OTAR") != 0 &&
+                      strcmp(base, "KEY_VERIFY") != 0 && strcmp(base, "KEY_INVENTORY") != 0;
+        int e0 = keylist || strcmp(base, "OTAR") == 0 || strcmp(base, "REKEY_SA") == 0 || strcmp(base, "PING") == 0;
+        if ((fm == EPF_LIST_EMPTY || fm == EPF_LIST_FULL) ? !keylist : !e0)
+        {
+            *reason = "symbol not implemented by this adapter";
+            return 0;
+        }
+        if (keylist && (fm == EPF_LIST_EMPTY || fm == EPF_LIST_FULL))
+        {
+            size_t count = fm == EPF_LIST_EMPTY ? 0 : (ep_pdu_capacity() - EP_HDR_LEN) / 2;
+            plen = build_key_list((uint8_t)ep_key_mgmt_pid(base), key, count, pdu, sizeof pdu);
+            if (plen < 0)
+            {
+                *reason = "harness could not build the PDU";
+                return 0;
+            }
+            *code = send_pdu(pdu, plen, cv);
+            return 1;
+        }
+    }
+
+    /* --- D: data plane on SPI_1, on the run's frame type --- */
+    if (fm == EPF_NONE && n == 0 && !offered(base))
+    {
+        *reason = "not offered on this frame type (AUTOSDLS_FRAME)";
+        return 0;
+    }
+    if (fm == EPF_NONE && n == 0 && data_plane_step(base, code))
         return 1;
 
     /* --- A2: carrier-frame variants of START_SA / REKEY_SA / PING --- */
@@ -919,20 +1418,20 @@ static int do_step(const char *sym, int32_t *code, const char **reason)
     /* --- B1: OTAR mutants --- */
     else if (strcmp(base, "OTAR_BADMAC") == 0)
     {
-        plen = build_otar(key, pdu, sizeof pdu);
+        plen = build_otar(key, 0x5A, pdu, sizeof pdu);
         if (plen > 0)
             ep_flip_byte(pdu, (size_t)plen - 1); /* last byte of the inner GCM tag */
     }
     else if (strcmp(base, "OTAR_BADTLV") == 0)
     {
-        plen = build_otar(key, pdu, sizeof pdu);
+        plen = build_otar(key, 0x5A, pdu, sizeof pdu);
         if (plen > 0)
             ep_set_len_field(pdu, ep_len_value((size_t)(plen - EP_HDR_LEN) - 1, EP_LEN_UNIT)); /* one byte short */
     }
     /* --- B0: key lifecycle --- */
-    else if (strcmp(base, "OTAR") == 0)
+    else if (strcmp(base, "OTAR") == 0 || strcmp(base, "OTAR_ALT") == 0)
     {
-        plen = build_otar(key, pdu, sizeof pdu);
+        plen = build_otar(key, strcmp(base, "OTAR_ALT") == 0 ? 0xA6 : 0x5A, pdu, sizeof pdu);
     }
     else if (ep_key_mgmt_pid(base) >= 0)
     {
@@ -959,6 +1458,19 @@ static int do_step(const char *sym, int32_t *code, const char **reason)
         *reason = "harness could not build the PDU";
         return 0;
     }
+    if (fm != EPF_NONE) /* E0: the length field only; the delivered data stays the valid PDU's */
+    {
+        size_t d = (size_t)plen - EP_HDR_LEN;
+        if ((fm == EPF_LEN_ZERO || fm == EPF_LEN_SHORT) && d == 0)
+        {
+            *reason = "no data field to shorten";
+            return 0;
+        }
+        ep_set_len_field(pdu, fm == EPF_LEN_ZERO  ? 0
+                            : fm == EPF_LEN_SHORT ? ep_len_value(d - 1, EP_LEN_UNIT)
+                            : fm == EPF_LEN_LONG  ? ep_len_value(d + 1, EP_LEN_UNIT)
+                                                  : 0xFFFF);
+    }
     *code = send_pdu(pdu, plen, cv);
     return 1;
 }
@@ -976,6 +1488,7 @@ static int do_reset(void)
 {
     g_applied_len = 0;
     g_saved_len = 0;
+    g_captured_len = 0;
     g_tx_sn = 2;
     if (reset_reinit)
     {
@@ -1023,7 +1536,12 @@ static int carrier_self_check(void)
 
 /* The data plane must round-trip before anything is learned on it: drive SPI_1 to Operational over
  * the carrier, mint, process, corrupt, replay; then re-seed. A misconfigured SA 14 would turn every
- * PROC_* into the same rejection and the DP verdicts into noise. */
+ * PROC_* into the same rejection and the DP verdicts into noise.
+ * Under aead the checks are: a library mint WITH the sul_iv_lag sync is accepted (wiring of the
+ * window sync), a mapper GCM mint under KEY_A is accepted (wiring of dp_aead.c and its AAD rule),
+ * and the same frame redelivered without sync is refused by the IV window (replay). The tag
+ * verdict is deliberately NOT gated under aead: whether the SUT verifies the GCM tag on ingest is
+ * a property of the SUT (the D9 symbols ask it), not of the harness wiring. */
 static int dataplane_self_check(void)
 {
     uint8_t pdu[128], frame[DATA_FRAME_CAP];
@@ -1038,12 +1556,40 @@ static int dataplane_self_check(void)
     apply = flen > 0 ? 0 : flen;
     if (flen > 0)
     {
-        proc = sul_send_frame(frame, flen);
+        if (dp_aead_mode)
+        {
+            sul_iv_lag(TARGET_SPI, frame, (size_t)DATA_SN_OFF);
+            proc = sul_data_process_frame(frame, flen);
+            /* the same frame again, stored IV NOT re-synced: the window must refuse it */
+            bad  = -2; /* unused in the aead verdict below */
+            replay = sul_data_process_frame(frame, flen);
+            int32_t km = -1;
+            uint8_t kframe[DATA_FRAME_CAP];
+            int klen = keyed_valid_frame(KEY_A_ID, kframe, sizeof kframe);
+            if (klen > 0)
+            {
+                km = sul_data_process_frame(kframe, klen);
+            }
+            else
+            {
+                km = STATUS_NO_FRAME;
+            }
+            int ok_aead = rekey == 0 && start == 0 && apply == 0 && proc == 0
+                          && km == 0
+                          && (replay == STATUS_ARSN_OUTSIDE_WINDOW || replay == STATUS_IV_OUTSIDE_WINDOW);
+            if (!ok_aead)
+                fprintf(stderr, "data-plane self-check (aead) failed: rekey=%d start=%d apply=%d (%s) "
+                                "proc=%d (%s) keymint=%d (%s) replay=%d (%s)\n",
+                        rekey, start, apply, sul_status_string(apply), proc, sul_status_string(proc),
+                        km, sul_status_string(km), replay, sul_status_string(replay));
+            return ok_aead && reinit() == 0 ? 0 : -1;
+        }
+        proc = sul_data_process_frame(frame, flen);
         ep_flip_byte(frame, last_mac_byte((int)flen));
-        fill_fecf(frame, (int)flen);
-        bad = sul_send_frame(frame, flen);
+        data_fill_fecf(frame, (int)flen);
+        bad = sul_data_process_frame(frame, flen);
         int32_t r = mint_data(data_sn(SN_REPLAY), frame, sizeof frame);
-        replay = r > 0 ? sul_send_frame(frame, r) : r;
+        replay = r > 0 ? sul_data_process_frame(frame, r) : r;
     }
     int ok = rekey == 0 && start == 0 && apply == 0 && proc == 0 &&
              (bad == STATUS_MAC_VALIDATION_ERROR || bad == STATUS_AUTHENTICATION_ERROR) &&
@@ -1072,11 +1618,34 @@ int main(void)
     native_dialect = dialect != NULL && strcmp(dialect, "native") == 0;
     const char *profile = getenv("AUTOSDLS_PROFILE");
     afl_profile = profile != NULL && strcmp(profile, "afl") == 0;
+    const char *create = getenv("AUTOSDLS_CREATE_SA");
+    create_mirror = create != NULL && strcmp(create, "mirror") == 0;
+    const char *frame = getenv("AUTOSDLS_FRAME");
+    if (frame != NULL && strcmp(frame, "tc") != 0 && strcmp(frame, "tm") != 0 && strcmp(frame, "aos") != 0)
+    {
+        fprintf(stderr, "AUTOSDLS_FRAME must be tc, tm or aos, not '%s'\n", frame);
+        return 1;
+    }
+    data_frame = frame != NULL && strcmp(frame, "tm") == 0 ? SUL_FRAME_TM : SUL_FRAME_TC;
+    frame_aos  = frame != NULL && strcmp(frame, "aos") == 0;
+    const char *dp = getenv("AUTOSDLS_DP");
+    if (dp != NULL && strcmp(dp, "mac") != 0 && strcmp(dp, "aead") != 0)
+    {
+        fprintf(stderr, "AUTOSDLS_DP must be mac or aead, not '%s'\n", dp);
+        return 1;
+    }
+    dp_aead_mode = dp != NULL && strcmp(dp, "aead") == 0;
+    if (dp_aead_mode && data_frame != SUL_FRAME_TC)
+    {
+        fprintf(stderr, "AUTOSDLS_DP=aead needs AUTOSDLS_FRAME=tc (the D9 mapper mint pins the TC "
+                        "AAD rule, crypto_tc.c; the TM AEAD mint is future work)\n");
+        return 1;
+    }
     g_tc_layout.seg_hdr = afl_profile;
     g_tc_layout.map_id  = 0; /* TYPE_TC: what the SAs' gvcid_blk.mapid is bound with */
     g_tc_layout.fecf    = afl_profile;
 
-    int32_t st = sul_init(enforce_sa_state, afl_profile);
+    int32_t st = sul_init(enforce_sa_state, afl_profile, data_frame, dp_aead_mode);
     if (st != 0)
     {
         fprintf(stderr, "sul_init failed: %d %s\n", st, sul_status_string(st));
@@ -1100,14 +1669,16 @@ int main(void)
          * recorded observation, not a reason to abort: warn and continue. The EP carrier self-check
          * above still gates the extended-procedure surface. */
         fprintf(stderr, "[cryptolib harness] WARNING: data-plane self-check did not round-trip on "
-                        "this pre-1.4 build; D-batch verdicts carry a caveat (see campaign notes)\n");
+                        "this pre-1.4 build (frame=%s); D-batch verdicts carry a caveat (see campaign notes)\n",
+                data_frame == SUL_FRAME_TM ? "tm" : "tc");
 #else
         return 1;
 #endif
     }
-    fprintf(stderr, "[cryptolib harness] carrier=%s reset=%s reset_total=%s sa_state=%s ep_dialect=%s profile=%s\n", carrier_auth ? "auth" : "clear",
+    fprintf(stderr, "[cryptolib harness] carrier=%s reset=%s reset_total=%s sa_state=%s ep_dialect=%s profile=%s create_sa=%s frame=%s dp=%s\n", carrier_auth ? "auth" : "clear",
             reset_reinit ? "reinit" : "sequence", reset_total ? "on" : "off", enforce_sa_state ? "enforce" : "ignore", native_dialect ? "native" : "spec",
-            afl_profile ? "afl" : "default");
+            afl_profile ? "afl" : "default", create_mirror ? "mirror" : "prototype",
+            frame_aos ? "aos" : data_frame == SUL_FRAME_TM ? "tm" : "tc", dp_aead_mode ? "aead" : "mac");
 
     while (fgets(line, sizeof line, stdin) != NULL)
     {
@@ -1126,7 +1697,8 @@ int main(void)
         {
             size_t n = (size_t)snprintf(out, sizeof out, "CAPS");
             for (size_t i = 0; i < sizeof CAPS / sizeof CAPS[0]; i++)
-                n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS[i]);
+                if (offered(CAPS[i]))
+                    n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS[i]);
             if (carrier_auth)
                 for (size_t i = 0; i < sizeof CAPS_AUTH / sizeof CAPS_AUTH[0]; i++)
                     n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS_AUTH[i]);
@@ -1135,7 +1707,8 @@ int main(void)
                     n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS_CLEAR[i]);
             if (afl_profile)
                 for (size_t i = 0; i < sizeof CAPS_AFL / sizeof CAPS_AFL[0]; i++)
-                    n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS_AFL[i]);
+                    if (offered(CAPS_AFL[i]))
+                        n += (size_t)snprintf(out + n, sizeof out - n, " %s", CAPS_AFL[i]);
             respond(out);
         }
         else if (strcmp(cmd, "RESET") == 0)
@@ -1168,17 +1741,18 @@ int main(void)
              * D2/D3 depend on exact counters and saved bytes; the coarse state_readout is incomplete.
              * Exact counters below are diagnostics, not part of the readout closure: the M&C-log
              * fill (log_count into mc_log.blk[50], rs the library's broken Remaining Space) and
-             * pkt_length, the ingest-buffer frame length key management bounds the key list by —
+             * pkt_length, the ingest-buffer frame length key management bounds the key list by -
              * RESET-stable only under AUTOSDLS_RESET_TOTAL=1, which is exactly what it exposes. */
             int sa_key_id = sul_sa_enc_key_id(TARGET_SPI);
             snprintf(out, sizeof out, "FSR alarm=%d bad_sn=%d bad_mac=%d bad_sa=%d spi=%u sn=%u sa_state=%d key_a=%d"
                      " sa_abm=%d sa_arsnw=%u sa_arsn=%s applied=%d saved=%d tx_sn=%u rx_sn=%u"
-                     " log_count=%d rs=%d pkt_length=%u sa_key_id=%d sa_key=%d",
+                     " log_count=%d rs=%d pkt_length=%u sa_key_id=%d sa_key=%d captured=%d key_a_material=%d",
                      alarm, bad_sn, bad_mac, bad_sa, lspi, sn, sul_sa_state(TARGET_SPI), sul_key_state(KEY_A_ID),
                      sul_sa_abm_len(TARGET_SPI), sul_sa_arsnw(TARGET_SPI), sul_sa_arsn(TARGET_SPI) == 0 ? "0" : "+",
                      g_applied_len > 0, g_saved_len > 0, g_tx_sn, sul_sa_arsn(TARGET_SPI),
                      sul_log_count(), sul_log_rs(), sul_sdls_pkt_length(),
-                     sa_key_id, sa_key_id < 0 ? -1 : sul_key_state((uint16_t)sa_key_id));
+                     sa_key_id, sa_key_id < 0 ? -1 : sul_key_state((uint16_t)sa_key_id),
+                     g_captured_len > 0, sul_key_material(KEY_A_ID));
             respond(out);
         }
         else if (strcmp(cmd, "QUIT") == 0)

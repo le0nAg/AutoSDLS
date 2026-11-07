@@ -23,7 +23,7 @@ static int same(const uint8_t *a, int na, const uint8_t *b, int nb)
 
 int main(void)
 {
-    uint8_t ours[128], ref[128], f1[160], f2[160], payload[64], payload2[64];
+    uint8_t ours[128], ref[128], f1[160], f2[160], payload[128], payload2[128];
     int n, m;
 
     /* --- A0: every simple SA directive, bits unit, padded width (CryptoLib) --- */
@@ -77,6 +77,25 @@ int main(void)
     m = sdlsep_build_sa_mgmt_command(SDLSEP_PID_CREATE_SA, TARGET_SPI, payload2, (size_t)m, SDLSEP_LEN_BITS, 0, ref, sizeof ref);
     CHECK(same(ours, n, ref, m));
 
+    /* Mirror Create declares the same service and frame fields as the configured SA. */
+    n = ep_create_sa_mirror_payload(1, payload, sizeof payload);
+    CHECK(n == 120);
+    CHECK(payload[0] == 0xCC && payload[1] == 0 && payload[2] == 16);
+    CHECK(payload[3] == 1 && payload[4] == 1 && payload[5] == 12); /* AES256-GCM, IV */
+    for (int i = 6; i < 18; i++) CHECK(payload[i] == 0);
+    CHECK(payload[18] == 0 && payload[19] == 0 && payload[20] == 96); /* no ACS, ABM */
+    for (int i = 21; i < 117; i++) CHECK(payload[i] == 0xFF);
+    CHECK(payload[117] == 0 && payload[118] == 1 && payload[119] == 5); /* no SN, window */
+    CHECK(ep_create_sa_mirror_payload(1, payload, 119) == -1);
+    n = ep_create_sa_mirror_payload(0, payload, sizeof payload);
+    CHECK(n == 110);
+    CHECK(payload[0] == 0x40 && payload[1] == 8 && payload[2] == 16);
+    CHECK(payload[3] == 0 && payload[4] == 0 && payload[5] == 1 && payload[6] == 1);
+    CHECK(payload[7] == 0 && payload[8] == 96);
+    for (int i = 9; i < 105; i++) CHECK(payload[i] == 0xFF);
+    CHECK(payload[105] == 2 && payload[106] == 0 && payload[107] == 1);
+    CHECK(payload[108] == 1 && payload[109] == 5);
+
     /* TC carrier frame, identical to the codec */
     n = ep_sa_mgmt(EP_PID_STOP_SA, TARGET_SPI, NULL, 0, EP_LEN_BITS, 16, ours, sizeof ours);
     int fl = ep_wrap_tc_frame(ours, (size_t)n, CARRIER_SPI, MANAGED_SCID, EP_VCID, 0, f1, sizeof f1);
@@ -103,6 +122,17 @@ int main(void)
     ep_tc_set_fl_field(f1, 0);
     CHECK(ep_tc_fl_field(f1) == 0 && f1[2] == (EP_VCID << 2));
     CHECK(ep_tc_frame(&full, ours, (size_t)n, MANAGED_SCID, EP_VCID, 0, f1, (size_t)n + 7) == -1);
+
+    /* TM frame: fixed length, header fields read back the way Crypto_TM_ProcessSecurity parses them */
+    const uint8_t tm_body[] = {0x00, 0x0E, 0x00, 0x02, 0xC0, 0xFF};
+    pl = ep_tm_frame(tm_body, sizeof tm_body, 0x3A5, 5, 64, f1, sizeof f1);
+    CHECK(pl == 64 && ((f1[0] & 0xC0) >> 6) == 0);
+    CHECK(((((unsigned)f1[0] & 0x3F) << 4) | (((unsigned)f1[1] & 0xF0) >> 4)) == 0x3A5);
+    CHECK(((f1[1] & 0x0E) >> 1) == 5 && (f1[1] & 0x01) == 0 && (f1[4] & 0x80) == 0 && f1[4] == 0x18 && f1[5] == 0);
+    CHECK(memcmp(f1 + EP_TM_PRIMARY_HDR_LEN, tm_body, sizeof tm_body) == 0 && f1[63] == 0);
+    CHECK(ep_tm_frame(tm_body, sizeof tm_body, 0x3A5, 5, 64, f1, 63) == -1);
+    CHECK(ep_tm_frame(tm_body, sizeof tm_body, 0x400, 0, 64, f1, sizeof f1) == -1);
+    CHECK(ep_tm_frame(tm_body, sizeof tm_body, 0, 8, 64, f1, sizeof f1) == -1);
 
     /* PID tables agree with the codec's */
     const char *names[] = {"CREATE_SA", "DELETE_SA", "SET_ARSNW", "REKEY_SA", "EXPIRE_SA", "SET_ARSN", "START_SA", "STOP_SA", "PING"};

@@ -1,5 +1,5 @@
 /*
- * ep_build — adapter-private builder of CCSDS 355.1-B-1 SDLS Extended Procedures command PDUs
+ * ep_build - adapter-private builder of CCSDS 355.1-B-1 SDLS Extended Procedures command PDUs
  * and of the TC carrier frame the on-board Recipient ingests them in.
  *
  * This file belongs to the adapter (adapter-api/PROTOCOL.md §3: concretization is the
@@ -99,6 +99,7 @@ typedef struct {
 } ep_create_sa_params;
 
 int ep_create_sa_payload(const ep_create_sa_params *p, uint8_t *out, size_t out_cap);
+int ep_create_sa_mirror_payload(int aead, uint8_t *out, size_t out_cap);
 
 /* Key Activation / Deactivation / Destruction / Verification-less directives: data = the
  * 16-bit key ids (355.1-B-1 §5.4.3–5.4.5). */
@@ -153,6 +154,18 @@ size_t ep_tc_trailer_len(const ep_tc_layout *l);
  * Returns the frame length, or -1 if out is too small or the frame exceeds the 10-bit field. */
 int ep_tc_frame(const ep_tc_layout *l, const uint8_t *body, size_t n, uint16_t scid, uint8_t vcid,
                 uint8_t frame_seq, uint8_t *out, size_t out_cap);
+
+/*
+ * TM transfer frame (CCSDS 132.0-B-3 §4.1), fixed length `frame_len` (the managed max_frame_size;
+ * TM has no frame-length field): 6-byte primary header (TFVN 0, 10-bit SCID, 3-bit VCID, no OCF,
+ * both frame counts 0, data field status "no secondary header, packet order 0, segment length id
+ * 0b11, first header pointer 0"), then `body`, then zeros up to frame_len. The caller lays out the
+ * security header, data and MAC slots in `body`; whatever it leaves out (MAC, idle data) is zero.
+ * Returns frame_len, or -1 if out is too small or body does not fit.
+ */
+#define EP_TM_PRIMARY_HDR_LEN 6
+int ep_tm_frame(const uint8_t *body, size_t n, uint16_t scid, uint8_t vcid, size_t frame_len,
+                uint8_t *out, size_t out_cap);
 
 /* Write a frame-length field value verbatim (0..1023), whatever the delivered length. */
 void ep_tc_set_fl_field(uint8_t *frame, unsigned fl);

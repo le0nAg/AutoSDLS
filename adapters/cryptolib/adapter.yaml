@@ -3,7 +3,7 @@
 
 name: cryptolib
 protocol: 1
-command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS_RESET_TOTAL", "autosdls-adapter-cryptolib"]
+command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS_RESET_TOTAL", "-e", "AUTOSDLS_FRAME", "-e", "AUTOSDLS_DP", "autosdls-adapter-cryptolib"]
 # Harness policies are envs (PROTOCOL.md §4.1). AUTOSDLS_RESET is passed through from the host by
 # name (unset = reinit): `AUTOSDLS_RESET=sequence make learn name=cryptolib batches=A0`. Others are
 # added as "-e", "NAME=value" before the image name.
@@ -38,6 +38,43 @@ command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS
 #                                    channel, still no PUS header. Adds PROC_BAD_FECF / PROC_NO_FECF /
 #                                    PROC_BAD_MAPID (the D4 R3/R4 symbols) to CAPS. Add
 #                                    "-e", "AUTOSDLS_PROFILE=afl" before the image name.
+#   AUTOSDLS_FRAME=tc|tm|aos        frame type of the data plane (catalogue/alphabet.txt "FRAME
+#                                    TYPE"; passed through from the host by name). tc (default) =
+#                                    every run before 2026-10-21. tm = the D0-D3/D6 symbols act on TM
+#                                    frames (Crypto_TM_ApplySecurity / Crypto_TM_ProcessSecurity) on
+#                                    the same SPI_1, channel (0, 0, 0) and lifecycle; fixed length 256,
+#                                    no OCF / FECF / secondary header; the EP carrier stays TC. The
+#                                    TC-only D4/D5 symbols and PROC_BAD_FECF / PROC_NO_FECF /
+#                                    PROC_BAD_MAPID are left out of CAPS (REFUSED if sent). The PROC_*
+#                                    frame is minted from the sender's side (SPI_1 forced Operational
+#                                    and bound to the channel for the ApplySecurity call, then
+#                                    restored), so it carries a valid MAC in any receiver state:
+#                                    1.3.1's TM receive path checks no SA state, and an unset MAC
+#                                    would hide that (CVE-2025-46673). aos = no data-plane symbol in
+#                                    CAPS yet. D7 is not implemented.
+#   AUTOSDLS_DP=mac|aead             protection shape of the data-plane SA (catalogue/alphabet.txt
+#                                    "DATA-PLANE PROTECTION"; passed through from the host by
+#                                    name). mac (default) = authentication-only CMAC, every run
+#                                    before 2026-11-06. aead = SPI_1 reshaped to AES-256-GCM on
+#                                    the ekid (est=1): TC header | SPI | IV 12 | ciphertext | tag
+#                                    16, no sequence-number field, anti-replay = the IV window.
+#                                    Adds the D9 symbols PROC_CT_BITFLIP / PROC_IV_CHANGED /
+#                                    PROC_IV_REUSED to CAPS, drops the SN family
+#                                    (PROC_REPLAYED_SN, PROC_SN_*, PROC_FUTURE_SN: no SN field to
+#                                    probe), leaves D0/D1/D4/D5/D6 and the D8 pair offered (D8
+#                                    mints GCM under the named key id, harness dp_aead.c).
+#                                    Freshness symbols sync the stored IV one-behind the delivered
+#                                    frame (the receiver accepts only strictly-newer IVs); the
+#                                    replay probes deliver without sync. TC only (aead + tm is
+#                                    refused at startup: the TM AEAD mint is future work). Add
+#                                    "-e", "AUTOSDLS_DP=aead" before the image name.
+#   AUTOSDLS_CREATE_SA=prototype|mirror  prototype (default) = the AALpy prototype's Create SA
+#                                    parameters (encryption, 12-byte IV, no SN field, no mask): not
+#                                    SPI_1's shape, so after CREATE_SA(SPI_1) every PROC_* frame is
+#                                    an unset-MAC template (all runs before 2026-10-16). mirror =
+#                                    SPI_1's configured shape with a 96-byte all-ones mask, so the
+#                                    data plane keeps working on a re-created SA; needed for the
+#                                    CREATE_SA chains (catalogue/attacks). Unsound for D4/D5.
 #
 # Bindings (fixed for the run, see harness/main.c): SPI_1 = 14, SPI_UNBOUND = 60000,
 # SPI_CTRL = the carriers 0/63 (REFUSED), KEY_A = 128 (session key, Active), KEY_B = 132
@@ -47,6 +84,12 @@ command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS
 # KEY_MASTER_MAX = 127, KEY_RING_MAX = 255, KEY_RING_OOB = 256; ARSN_MAX = 0xFFFF, ARSNW_ONE = 1,
 # ARSNW_MAX = 255; START_SA_EDGEARSN = carrier ARSN at last+window (auth only).
 # D2 adds PROC_SAVED (identical bytes retained after processing) and ARSN boundary probes.
+# D6 adds CAPTURE_FRAME / PROC_CAPTURED: an independent immutable capture, cleared by RESET,
+# retained when APPLY_VALID/APPLY_TX_VALID replace the ordinary saved frame. OTAR_ALT(KEY_A)
+# uploads 32 bytes of 0xA6; ordinary OTAR uploads 0x5A. OBSERVE key_a_material classifies the
+# stored 32-byte material as 1 (OTAR), 2 (OTAR_ALT), or 0 (other); captured reports slot occupancy.
+# The Q03 scenario verifies both uploads via this readout, then requires usable new-key traffic.
+# D6 is not covered by the coarse state_readout: capture contents and key material affect outputs.
 # D3 adds APPLY_TX_VALID: the sender counter advances as CryptoLib implements it; the receiver
 # counter stays unchanged. Both directions share the current SPI_1 lifecycle/key configuration.
 # D4/D5 add the malformed-frame symbols (derivation rule fixed in harness/main.c's header comment,
@@ -66,6 +109,19 @@ command: ["docker", "run", "-i", "--rm", "-e", "AUTOSDLS_RESET", "-e", "AUTOSDLS
 # PROC_WRONG_KEYSTATE = SPI 62, an Operational SA on KEY_B. PROC_BAD_PAD is not in CAPS (no pad
 # field on an authentication-only SA). An SA rebuilt by CREATE_SA(SPI_1) has no authentication
 # mask: its data-plane answers land on CRYPTO_LIB_ERR_NULL_ABM (-17) -> ERROR, deliberately unmapped.
+# Batch D8 (2026-11-04, TC only): PROC_VALID_KEY_A / PROC_VALID_KEY_B are minted by the MAPPER
+# (harness dp_mac.c: libgcrypt CMAC-AES over exactly the AAD ProcessSecurity authenticates) under
+# the named key id's current ring material, so the model shows which key id the receiver honours
+# after REKEY_SA or an OTAR rotation; a SUT-minted frame can never show that. Rule and controls
+# in harness/main.c's header and catalogue/alphabet.txt "D8". Under AUTOSDLS_DP=aead the same
+# pair mints GCM instead (dp_aead.c: AAD = the frame prefix through the IV field, payload
+# excluded, crypto_tc.c:430-478), and the answer names the ekid the receiver honours.
+# Batch D9 (2026-11-06, AUTOSDLS_DP=aead, TC only): PROC_CT_BITFLIP / PROC_IV_CHANGED /
+# PROC_IV_REUSED, one AEAD property mutated each on the frame PROC_VALID would deliver; refusal
+# is expected on all three by AEAD construction, so OK on any of them is a finding regardless of
+# how the SUT words its status codes. IV_OUTSIDE_WINDOW (-23) is the aead twin of
+# ARSN_OUTSIDE_WINDOW (both -> ANTIREPLAY_FAIL). Rule and sync contract in harness/main.c's
+# header and catalogue/alphabet.txt "D9".
 
 # CryptoLib int32 status (include/crypto_error.h) -> abstract output, from catalogue/alphabet.txt.
 outputs:
@@ -77,12 +133,13 @@ outputs:
   BAD_KEY: [-47]                       # KEY_ID_ERROR: unbound key id, or a master key where a session key is required
   AUTH_FAILED: [-15, -21]              # AUTHENTICATION_ERROR, MAC_VALIDATION_ERROR
   ANTIREPLAY_FAIL: [-13, -23]          # ARSN_OUTSIDE_WINDOW, IV_OUTSIDE_WINDOW
-  BAD_FECF: [-12]                      # INVALID_FECF: the FECF check (channels with an FECF, afl profile)
+  BAD_FECF: [-12, -79]                 # INVALID_FECF: the FECF check (channels with an FECF, afl profile); INVALID_FHECF (AOS)
   FRAME_TOO_LONG: [-29, -30]           # frame size exceeds the managed-parameter / spec limit (D4/D5)
   SVC_TYPE_INVALID: [-51, -71]
-  MALFORMED: [-22, -40, -41, -64, -65, -73, -82]  # incl. input shorter than the frame headers (-41)
+  MALFORMED: [-22, -40, -41, -64, -65, -73, -82,  # incl. input shorter than the frame headers (-41)
+              -45, -49, -75, -76, -77, -78, -80, -81, -84, -85, -86, -87, -88, -89, -97, -98]  # TM/AOS frame too short / length vs managed / secondary header / IZ (alphabet.txt D7)
 default: ERROR                         # CRYPTO_LIB_ERROR (-1) and anything unmapped
-fatal: [-63]                           # SDLS_EP_NOT_BUILT: image built without CRYPTO_EPROC
+fatal: [-63, -46, -50]                 # SDLS_EP_NOT_BUILT: image built without CRYPTO_EPROC; TC enum used for a TM / AOS config: harness misconfiguration
 observe: fsr
 
 # State RESET leaves the tracked machines in: the EP-testing SA (SPI 14 -> SPI_1) is pre-loaded

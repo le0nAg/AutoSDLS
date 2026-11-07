@@ -38,6 +38,16 @@
  *     PROC_WRONG_KEYSTATE. Neither change alters an A-C answer: no EP command reads SA 14's
  *     service type or key ids, and nothing addresses SPI 62.
  *
+ *   - Data-plane frame type (sul_init's `frame`, main.c AUTOSDLS_FRAME, catalogue/alphabet.txt
+ *     "FRAME TYPE"): the EP carrier is always TC; only the data plane changes. Under SUL_FRAME_TM the
+ *     two data-plane channels (SUL_DATA_*, SUL_NOSA_*) are TM channels of fixed length
+ *     SUL_TM_FRAME_LEN, without FECF, OCF or secondary header, and SPI_1 / SPI 62 keep their
+ *     authentication-only shape. 1.4+ keeps one managed-parameter list per frame type
+ *     (Crypto_Config_TM + Crypto_Config_Add_TM_Gvcid_Managed_Parameters). 1.3.1 keeps one list for
+ *     every type, looked up by GVCID alone, and its TM ProcessSecurity rejects a TC FECF enum
+ *     (crypto_tm.c:1296), so on 1.3.1 those two entries are declared with TM values instead of TC
+ *     ones; the carrier channel (0, 3, 4) stays TC either way.
+ *
  * MANAGED_SCID, TC_SDLS_EP_VCID, the two carrier SPIs and the data-plane GVCIDs must stay in sync
  * with the scid/vcid/carrier_spi arguments main.c passes to the frame builders.
  */
@@ -59,6 +69,7 @@
 #define DATA_ARSNW        5     /* sa[14].arsnw as pre-loaded; SET_ARSNW(SPI_1) changes it at run time */
 
 static int g_initialized = 0;
+static int g_dp_aead     = 0; /* AUTOSDLS_DP=aead: shape_aead for the data-plane SA (set by sul_init) */
 
 /* Snapshot of the M&C globals right after the first Crypto_Init (which logs two STARTUP
  * events). 1.4+ Crypto_Init only writes them when log_count == 0, so a re-init would otherwise
@@ -71,7 +82,11 @@ static uint8_t                 g_log_count0;
 
 static void put_u16_arsn(SecurityAssociation_t *sa, uint16_t sn)
 {
-    /* arsn is big-endian over arsn_len bytes; arsn_len is 2 on the carrier */
+    /* arsn is big-endian over arsn_len bytes; arsn_len is 2 on the carrier. The AEAD shape
+     * declares no ARSN (arsn_len 0): the index would underflow the field, so it is a no-op
+     * (sul_mint_frame's forcing passes it through untouched). */
+    if (sa->arsn_len < 2)
+        return;
     memset(sa->arsn, 0, sizeof sa->arsn);
     sa->arsn[sa->arsn_len - 2] = (uint8_t)(sn >> 8);
     sa->arsn[sa->arsn_len - 1] = (uint8_t)(sn & 0xFF);
@@ -100,6 +115,35 @@ static void shape_auth_only(SecurityAssociation_t *sa, uint16_t akid, uint8_t ar
     sa->abm_len    = ABM_SIZE;
     memset(sa->abm, 0xFF, sizeof sa->abm);
     put_u16_arsn(sa, 1); /* never 0: Crypto_window accepts an all-zero ARSN unconditionally */
+}
+
+/* The AEAD shape of the data plane (AUTOSDLS_DP=aead, catalogue "DATA-PLANE PROTECTION"): est=ast=1
+ * AES-256-GCM on `ekid`, a 12-byte IV in the security header, NO sequence-number field (anti-
+ * replay is the IV window, -23 -> ANTIREPLAY_FAIL), 16-byte tag, all-ones mask. The SA keeps its
+ * pre-loaded lifecycle state and GVCID, as in the authentication-only reshape. The ekid names the
+ * protection key: on this half of the est/ast service space (355.1-B-1 §3.2.3.2) Rekey's ekid
+ * write rebinds the SA, which is exactly what D8 asks the receiver to honour. */
+static void shape_aead(SecurityAssociation_t *sa, uint16_t ekid)
+{
+    sa->est        = 1;
+    sa->ast        = 1;
+    sa->akid       = 0;
+    sa->ekid       = ekid;
+    sa->acs_len    = 0;
+    sa->acs        = CRYPTO_MAC_NONE;
+    sa->ecs_len    = 1;
+    sa->ecs        = CRYPTO_CIPHER_AES256_GCM;
+    sa->shivf_len  = SUL_IV_LEN;
+    sa->iv_len     = SUL_IV_LEN;
+    memset(sa->iv, 0, sizeof sa->iv);
+    sa->shsnf_len  = 0;
+    sa->arsn_len   = 0;
+    sa->arsnw_len  = 0;
+    sa->arsnw      = DATA_ARSNW; /* the IV window size on this path */
+    sa->shplf_len  = 0;
+    sa->stmacf_len = 16;
+    sa->abm_len    = ABM_SIZE;
+    memset(sa->abm, 0xFF, sizeof sa->abm);
 }
 
 static int32_t configure_auth_carrier(void)
@@ -133,7 +177,10 @@ static int32_t configure_data_sas(void)
     {
         return status != CRYPTO_LIB_SUCCESS ? status : CRYPTO_LIB_ERR_NULL_SA;
     }
-    shape_auth_only(sa, DATA_AKID, DATA_ARSNW);
+    if (g_dp_aead)
+        shape_aead(sa, DATA_AKID); /* KEY_A through ekid: the ring key the AEAD mints use */
+    else
+        shape_auth_only(sa, DATA_AKID, DATA_ARSNW);
 #ifdef CRYPTOLIB_V131
     /* Pre-1.4 preloads SA 14 as SA_KEYED; the adapter declares its RESET state as Unkeyed (as 1.5.0
      * preloads it). Force it so the learned A0 lifecycle starts from the same state on both arms. */
@@ -159,8 +206,9 @@ static int32_t configure_data_sas(void)
 
 static int g_enforce_sa_state = 1;
 static int g_afl_profile      = 0;
+static int g_frame            = SUL_FRAME_TC;
 
-int32_t sul_init(int enforce_sa_state, int afl_profile)
+int32_t sul_init(int enforce_sa_state, int afl_profile, int frame, int dp_aead)
 {
     if (g_initialized)
     {
@@ -168,6 +216,9 @@ int32_t sul_init(int enforce_sa_state, int afl_profile)
     }
     g_enforce_sa_state = enforce_sa_state;
     g_afl_profile      = afl_profile;
+    g_frame            = frame;
+    g_dp_aead          = dp_aead;
+    const int tm       = frame == SUL_FRAME_TM;
     /* AUTOSDLS_PROFILE=afl (main.c): FECF created and checked, a segment header on every channel, as
      * the AFL++ harness of nasa/CryptoLib PR #442 configures TC. The PUS header stays off. */
     const uint8_t create_fecf = afl_profile ? CRYPTO_TC_CREATE_FECF_TRUE : CRYPTO_TC_CREATE_FECF_FALSE;
@@ -198,10 +249,20 @@ int32_t sul_init(int enforce_sa_state, int afl_profile)
 #ifdef CRYPTOLIB_V131
     /* Pre-1.4 uses one GvcidManagedParameters_t for every frame type, with the AOS/OCF fields
      * between the segmentation and set_flag fields (crypto_config_structs.h). */
-    const GvcidManagedParameters_t mps[] = {
-        {0, MANAGED_SCID, TC_SDLS_EP_VCID, has_fecf, AOS_FHEC_NA, AOS_IZ_NA, 0, has_seg, SUL_MAX_FRAME_SIZE, TC_OCF_NA, 1},
+    const GvcidManagedParameters_t tc_data[] = {
         {0, SUL_DATA_SCID, SUL_DATA_VCID,  has_fecf, AOS_FHEC_NA, AOS_IZ_NA, 0, has_seg, SUL_MAX_FRAME_SIZE, TC_OCF_NA, 1},
         {0, SUL_NOSA_SCID, SUL_NOSA_VCID,  has_fecf, AOS_FHEC_NA, AOS_IZ_NA, 0, has_seg, SUL_MAX_FRAME_SIZE, TC_OCF_NA, 1},
+    };
+    /* One list for every frame type (header comment): under TM the data channels carry TM values. */
+    const GvcidManagedParameters_t tm_data[] = {
+        {0, SUL_DATA_SCID, SUL_DATA_VCID, TM_NO_FECF, AOS_FHEC_NA, AOS_IZ_NA, 0, TC_NO_SEGMENT_HDRS, SUL_TM_FRAME_LEN, TM_NO_OCF, 1},
+        {0, SUL_NOSA_SCID, SUL_NOSA_VCID, TM_NO_FECF, AOS_FHEC_NA, AOS_IZ_NA, 0, TC_NO_SEGMENT_HDRS, SUL_TM_FRAME_LEN, TM_NO_OCF, 1},
+    };
+    const GvcidManagedParameters_t *data = tm ? tm_data : tc_data;
+    const GvcidManagedParameters_t mps[] = {
+        {0, MANAGED_SCID, TC_SDLS_EP_VCID, has_fecf, AOS_FHEC_NA, AOS_IZ_NA, 0, has_seg, SUL_MAX_FRAME_SIZE, TC_OCF_NA, 1},
+        data[0],
+        data[1],
     };
 #else
     const TCGvcidManagedParameters_t mps[] = {
@@ -219,6 +280,22 @@ int32_t sul_init(int enforce_sa_state, int afl_profile)
         status = Crypto_Config_Add_TC_Gvcid_Managed_Parameters(mps[i]);
 #endif
     }
+#ifndef CRYPTOLIB_V131
+    if (tm && status == CRYPTO_LIB_SUCCESS)
+    {
+        /* Anti-replay on, as on TC; VCID is 3 bits on TM. */
+        status = Crypto_Config_TM(CRYPTO_TM_CREATE_FECF_FALSE, TM_IGNORE_ANTI_REPLAY_FALSE, TM_CHECK_FECF_FALSE, 0x07,
+                                  SA_INCREMENT_NONTRANSMITTED_IV_FALSE);
+        const TMGvcidManagedParameters_t tms[] = {
+            {0, SUL_DATA_SCID, SUL_DATA_VCID, TM_NO_FECF, SUL_TM_FRAME_LEN, TM_NO_OCF, 1},
+            {0, SUL_NOSA_SCID, SUL_NOSA_VCID, TM_NO_FECF, SUL_TM_FRAME_LEN, TM_NO_OCF, 1},
+        };
+        for (size_t i = 0; i < sizeof tms / sizeof tms[0] && status == CRYPTO_LIB_SUCCESS; i++)
+        {
+            status = Crypto_Config_Add_TM_Gvcid_Managed_Parameters(tms[i]);
+        }
+    }
+#endif
     if (status != CRYPTO_LIB_SUCCESS)
     {
         return status;
@@ -271,7 +348,7 @@ int32_t sul_reinit(void)
     {
         return status;
     }
-    return sul_init(g_enforce_sa_state, g_afl_profile);
+    return sul_init(g_enforce_sa_state, g_afl_profile, g_frame, g_dp_aead);
 }
 
 /*
@@ -340,7 +417,7 @@ void sul_fsr(int *alarm, int *bad_sn, int *bad_mac, int *bad_sa, unsigned *last_
     *bad_mac  = report.bmacf;
 #ifdef CRYPTOLIB_V131
     /* Pre-1.4 SDLS_FSR_t carries ispif (Invalid SPI Flag) and lspiu, not bsaf/lspi. The bad-SA
-     * readout maps onto the invalid-SPI flag — the nearest pre-1.4 equivalent. */
+     * readout maps onto the invalid-SPI flag - the nearest pre-1.4 equivalent. */
     *bad_sa   = report.ispif;
     *last_spi = report.lspiu;
 #else
@@ -351,11 +428,11 @@ void sul_fsr(int *alarm, int *bad_sn, int *bad_mac, int *bad_sa, unsigned *last_
 }
 
 /* M&C-log capacity readouts, diagnostics tier (same field names in 1.3.1 and 1.4+):
- * `log_count` is the next-write index into mc_log.blk[LOG_SIZE=50] — Crypto_Init logs two
+ * `log_count` is the next-write index into mc_log.blk[LOG_SIZE=50] - Crypto_Init logs two
  * STARTUP events, so the post-init value is 2; `log_summary.rs` is the Remaining Space
  * (post-init 48 = 50 - 2). The per-event bookkeeping increments num_se through a 4-byte
  * increment that spans both uint16 fields (Crypto_increment(&num_se, 4)), so rs grows by 255
- * per logged event instead of shrinking by 1 — the rs>0 append guard never trips; watch
+ * per logged event instead of shrinking by 1 - the rs>0 append guard never trips; watch
  * log_count for the actual fill. `sdls_frame.hdr.pkt_length` is the ingest buffer's frame
  * length, the field Crypto_Key_update bounds the key list by; 0 in the post-init image, set
  * by every reply-producing M&C handler. All three are plain reads. */
@@ -398,6 +475,35 @@ int sul_key_state(uint16_t key_id)
     return k == NULL ? -1 : (int)k->key_state;
 }
 
+int sul_key_material(uint16_t key_id)
+{
+    if (!g_initialized || key_if == NULL)
+        return 0;
+    crypto_key_t *key = key_if->get_key(key_id);
+    if (key == NULL || key->key_len != 32)
+        return 0;
+    uint8_t fill = key->value[0];
+    if (fill != 0x5A && fill != 0xA6)
+        return 0;
+    for (size_t i = 1; i < 32; i++)
+        if (key->value[i] != fill)
+            return 0;
+    return fill == 0x5A ? 1 : 2;
+}
+
+int sul_key_value(uint16_t key_id, uint8_t *out, size_t cap)
+{
+    if (!g_initialized || key_if == NULL)
+        return -1;
+    crypto_key_t *key = key_if->get_key(key_id);
+    if (key == NULL || key->key_len <= 0 || (size_t)key->key_len > cap)
+        return -1;
+    /* A readout, not a verdict: whatever the ring holds, including a DESTROY-key's zeroed
+     * bytes, is what the SUT would MAC with were the id named. */
+    memcpy(out, key->value, (size_t)key->key_len);
+    return (int)key->key_len;
+}
+
 int sul_sa_enc_key_id(uint16_t spi)
 {
     if (!g_initialized || sa_if == NULL)
@@ -428,7 +534,7 @@ void sul_clear_mc(void)
  * buffer Crypto_TC_ProcessSecurity parses into, and Crypto_Shutdown/Crypto_Init never clear it.
  * Reply-producing M&C handlers set its hdr.pkt_length, and Crypto_Key_update bounds the key
  * list by that field, so without this a key (de)activation directive is evaluated against the
- * previous query's reply framing. Declared the same in 1.3.1 and 1.4+ headers — no dialect
+ * previous query's reply framing. Declared the same in 1.3.1 and 1.4+ headers - no dialect
  * branch. main.c gates this behind AUTOSDLS_RESET_TOTAL to keep r1-r4's behaviour reproducible. */
 void sul_clear_sdls_frame(void)
 {
@@ -474,6 +580,44 @@ void sul_sa_set_arsn(uint16_t spi, uint16_t sn)
     {
         put_u16_arsn(sa, sn);
     }
+}
+
+/* --- AEAD data plane (AUTOSDLS_DP=aead, catalogue D9) ---------------------------------------- */
+
+int sul_sa_iv_copy(uint16_t spi, uint8_t *out, size_t cap)
+{
+    SecurityAssociation_t *sa = sa_entry(spi);
+    if (sa == NULL || sa->iv_len != SUL_IV_LEN || cap < (size_t)SUL_IV_LEN)
+    {
+        return 0;
+    }
+    memcpy(out, sa->iv, SUL_IV_LEN);
+    return SUL_IV_LEN;
+}
+
+void sul_iv_lag(uint16_t spi, const uint8_t *frame, size_t iv_off)
+{
+    SecurityAssociation_t *sa = sa_entry(spi);
+    if (sa == NULL || sa->iv_len != SUL_IV_LEN)
+    {
+        return;
+    }
+    memcpy(sa->iv, frame + iv_off, SUL_IV_LEN);
+    for (int k = SUL_IV_LEN - 1; k >= 0; k--) /* big-endian value minus one, 0 wraps to 0xFF..FF */
+    {
+        if (sa->iv[k] != 0)
+        {
+            sa->iv[k]--;
+            break;
+        }
+        sa->iv[k] = 0xFF;
+    }
+}
+
+int sul_sa_auth_key_id(uint16_t spi)
+{
+    SecurityAssociation_t *sa = sa_entry(spi);
+    return sa == NULL ? -1 : (int)sa->akid;
 }
 
 int sul_sa_abm_len(uint16_t spi)
@@ -528,11 +672,103 @@ int32_t sul_mint_frame(uint16_t spi, const uint8_t *plain, int32_t plain_len, ui
     return status;
 }
 
+/* --- TM data plane (SUL_FRAME_TM) ----------------------------------------------------------- */
+
+/* TM ApplySecurity works in place on a frame of the managed fixed length: the plaintext already
+ * holds the data where the security header ends, and the library writes SPI, SN and MAC into it. */
+int32_t sul_tm_apply_frame(const uint8_t *plain, int32_t plain_len, uint8_t *out, size_t cap)
+{
+    if (!g_initialized)
+    {
+        return CRYPTO_LIB_ERR_NO_INIT;
+    }
+    if (plain_len <= 0 || (size_t)plain_len > cap)
+    {
+        return CRYPTO_LIB_ERROR;
+    }
+    memcpy(out, plain, (size_t)plain_len);
+#ifdef CRYPTOLIB_V131
+    int32_t status = Crypto_TM_ApplySecurity(out); /* length = the GVCID's max_frame_size */
+#else
+    int32_t status = Crypto_TM_ApplySecurity(out, (uint16_t)plain_len);
+#endif
+    return status == CRYPTO_LIB_SUCCESS ? plain_len : status;
+}
+
+int32_t sul_tm_process_frame(const uint8_t *frame, int32_t len)
+{
+    if (!g_initialized)
+    {
+        return CRYPTO_LIB_ERR_NO_INIT;
+    }
+    uint8_t  in[SUL_TM_FRAME_LEN + 64]; /* ProcessSecurity may write its input; PROC_LEN_* may be longer */
+    uint16_t out_len = 0;
+    if (len < 0 || (size_t)len > sizeof in)
+    {
+        return CRYPTO_LIB_ERROR;
+    }
+    memcpy(in, frame, (size_t)len);
+#ifdef CRYPTOLIB_V131
+    uint8_t *processed = NULL; /* calloc'd by the library once the SA is found; ours to free */
+    int32_t  status    = Crypto_TM_ProcessSecurity(in, (uint16_t)len, &processed, &out_len);
+    free(processed);
+#else
+    static TM_t processed;
+    memset(&processed, 0, sizeof processed);
+    int32_t status = Crypto_TM_ProcessSecurity(in, (uint16_t)len, &processed, &out_len);
+#endif
+    return status;
+}
+
+int32_t sul_data_apply_frame(const uint8_t *plain, int32_t plain_len, uint8_t *out, size_t cap)
+{
+    return g_frame == SUL_FRAME_TM ? sul_tm_apply_frame(plain, plain_len, out, cap)
+                                   : sul_apply_frame(plain, plain_len, out, cap);
+}
+
+int32_t sul_data_process_frame(const uint8_t *frame, int32_t len)
+{
+    return g_frame == SUL_FRAME_TM ? sul_tm_process_frame(frame, len) : sul_send_frame(frame, len);
+}
+
+int32_t sul_mint_data_frame(const uint8_t *plain, int32_t plain_len, uint16_t sn, int sender_view, uint8_t *out,
+                            size_t cap)
+{
+    SecurityAssociation_t *sa = sa_entry(SUL_DATA_SPI);
+    if (sa == NULL)
+    {
+        return CRYPTO_LIB_ERR_NULL_SA;
+    }
+    uint16_t last  = sul_sa_arsn(SUL_DATA_SPI);
+    uint8_t  state = sa->sa_state;
+    uint8_t  tfvn = sa->gvcid_blk.tfvn, vcid = sa->gvcid_blk.vcid, mapid = sa->gvcid_blk.mapid;
+    uint16_t scid = sa->gvcid_blk.scid;
+    if (sender_view)
+    {
+        /* The sender's SA is running and bound to the data channel, whatever the receiver holds:
+         * ApplySecurity selects its SA by GVCID, and before START_SA(SPI_1) SA 14 is bound elsewhere. */
+        sa->sa_state        = SA_OPERATIONAL;
+        sa->gvcid_blk.tfvn  = 0;
+        sa->gvcid_blk.scid  = SUL_DATA_SCID;
+        sa->gvcid_blk.vcid  = SUL_DATA_VCID;
+        sa->gvcid_blk.mapid = TYPE_TC;
+    }
+    sul_sa_set_arsn(SUL_DATA_SPI, sn);
+    int32_t status = sul_data_apply_frame(plain, plain_len, out, cap);
+    sul_sa_set_arsn(SUL_DATA_SPI, last);
+    sa->sa_state        = state;
+    sa->gvcid_blk.tfvn  = tfvn;
+    sa->gvcid_blk.scid  = scid;
+    sa->gvcid_blk.vcid  = vcid;
+    sa->gvcid_blk.mapid = mapid;
+    return status;
+}
+
 int32_t sul_transmit_frame(const uint8_t *plain, int32_t plain_len, uint16_t *next_sn, uint8_t *out, size_t cap)
 {
     uint16_t received = sul_sa_arsn(SUL_DATA_SPI);
     sul_sa_set_arsn(SUL_DATA_SPI, *next_sn);
-    int32_t status = sul_apply_frame(plain, plain_len, out, cap);
+    int32_t status = sul_data_apply_frame(plain, plain_len, out, cap);
     *next_sn = sul_sa_arsn(SUL_DATA_SPI);
     sul_sa_set_arsn(SUL_DATA_SPI, received);
     return status;

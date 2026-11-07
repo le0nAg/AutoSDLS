@@ -55,11 +55,14 @@ RUN set -e; so="$(find /src/cryptolib -name libcryptolib.so -print -quit)"; \
     mkdir -p /out && cp "$so" /out/libcryptolib.so
 
 COPY adapters/cryptolib/harness /src/harness
+# dp_mac.c (batch D8) and dp_aead.c (batch D9) link libgcrypt directly: the mapper's own CMAC /
+# GCM, never a call into CryptoLib's cryptography_if (see the files' headers). libgcrypt20-dev
+# is already in the builder; the runtime image already ships libgcrypt20.
 RUN SAN_FLAGS="$([ -n "$SANITIZE" ] && echo '-fsanitize=address,undefined -fno-omit-frame-pointer -g')"; \
     gcc -O2 -Wall $SAN_FLAGS $HARNESS_DEFS -I/src/cryptolib/include -I/src/harness \
         -o /out/sdls-harness \
-        /src/harness/main.c /src/harness/sul_shim.c /src/harness/ep_build.c \
-        -L/out -lcryptolib
+        /src/harness/main.c /src/harness/sul_shim.c /src/harness/ep_build.c /src/harness/dp_mac.c /src/harness/dp_aead.c \
+        -L/out -lcryptolib -lgcrypt
 
 # --- Runtime image -----------------------------------------------------------
 FROM ubuntu:24.04

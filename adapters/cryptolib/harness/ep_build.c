@@ -84,6 +84,41 @@ int ep_create_sa_payload(const ep_create_sa_params *p, uint8_t *out, size_t out_
     return (int)n;
 }
 
+/* Mirror sul_shim.c's configured MAC or AEAD shape; the short ABM fits the EP carrier. */
+int ep_create_sa_mirror_payload(int aead, uint8_t *out, size_t cap)
+{
+    static const uint8_t iv[12] = {0};
+    uint8_t abm[96];
+    /* 0x01 = CRYPTO_MAC_CMAC_AES256; window 5 = sul_shim.c DATA_ARSNW */
+    static const uint8_t cmac = 0x01, gcm = 0x01, arsn[2] = {0x00, 0x01}, mwindow = 5;
+    memset(abm, 0xFF, sizeof abm);
+    ep_create_sa_params m = {
+        .encryption_service = 0, .authentication_service = 1,
+        .iv_field_len = 0, .sn_field_len = 2, .pl_field_len = 0, .mac_field_len = 16,
+        .encryption_cipher_suite = NULL, .encryption_cipher_suite_len = 0,
+        .iv = NULL, .iv_len = 0,
+        .authentication_cipher_suite = &cmac, .authentication_cipher_suite_len = 1,
+        .authentication_bit_mask = abm, .authentication_bit_mask_len = sizeof abm,
+        .arsn = arsn, .arsn_len = sizeof arsn,
+        .arsn_window = &mwindow, .arsn_window_len = 1,
+    };
+    if (aead)
+    {
+        m.encryption_service = 1;
+        m.iv_field_len = sizeof iv;
+        m.sn_field_len = 0;
+        m.encryption_cipher_suite = &gcm;
+        m.encryption_cipher_suite_len = 1;
+        m.iv = iv;
+        m.iv_len = sizeof iv;
+        m.authentication_cipher_suite = NULL;
+        m.authentication_cipher_suite_len = 0;
+        m.arsn = NULL;
+        m.arsn_len = 0;
+    }
+    return ep_create_sa_payload(&m, out, cap);
+}
+
 int ep_key_mgmt(uint8_t pid, const uint16_t *key_ids, size_t n, ep_len_unit unit,
                 uint8_t *out, size_t out_cap)
 {
@@ -158,6 +193,22 @@ int ep_tc_frame(const ep_tc_layout *l, const uint8_t *body, size_t n, uint16_t s
     if (l->fecf)
         out[total - 2] = out[total - 1] = 0;
     return (int)total;
+}
+
+int ep_tm_frame(const uint8_t *body, size_t n, uint16_t scid, uint8_t vcid, size_t frame_len,
+                uint8_t *out, size_t out_cap)
+{
+    if (frame_len > out_cap || EP_TM_PRIMARY_HDR_LEN + n > frame_len || scid > 0x3FF || vcid > 0x7)
+        return -1;
+    memset(out, 0, frame_len);
+    out[0] = (uint8_t)((scid >> 4) & 0x3F);                         /* TFVN 00 | SCID[9:4] */
+    out[1] = (uint8_t)(((scid & 0x0F) << 4) | ((vcid & 0x7) << 1)); /* SCID[3:0] | VCID | OCF flag 0 */
+    /* out[2], out[3]: master / virtual channel frame counts, 0 */
+    out[4] = 0x18; /* sec hdr 0 | sync 0 | packet order 0 | segment length id 0b11 | FHP[10:8] 0 */
+    /* out[5]: FHP[7:0] 0 */
+    if (n)
+        memcpy(out + EP_TM_PRIMARY_HDR_LEN, body, n);
+    return (int)frame_len;
 }
 
 static const ep_tc_layout BARE = {0, 0, 0};

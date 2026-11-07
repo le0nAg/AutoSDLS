@@ -9,8 +9,15 @@
  * data-plane SAs (SUL_DATA_SPI, SUL_WRONGKEY_SPI). `enforce_sa_state` = ProcessSecurity checks that
  * the frame's SA is Operational (TC_IGNORE_SA_STATE_FALSE); 0 = the prototype's ignore-state config.
  * `afl_profile`: FECF created and checked and a segment header on every managed channel (the TC
- * configuration of nasa/CryptoLib PR #442's AFL++ harness); 0 = neither. */
-int32_t     sul_init(int enforce_sa_state, int afl_profile);
+ * configuration of nasa/CryptoLib PR #442's AFL++ harness); 0 = neither. `frame`: the frame type of
+ * the data-plane channels (SUL_FRAME_TC / SUL_FRAME_TM); the EP carrier is TC in every case.
+ * `dp_aead`: the data-plane SA's protection shape (main.c AUTOSDLS_DP, catalogue "DATA-PLANE
+ * PROTECTION"): 0 = authentication-only (CMAC on akid), 1 = authenticated encryption (AES-256-GCM
+ * on ekid, 12-byte IV in the security header, no sequence-number field: anti-replay is the IV
+ * window). The carrier and the wrong-key SA stay authentication-only in both shapes. */
+#define SUL_FRAME_TC 0
+#define SUL_FRAME_TM 1
+int32_t     sul_init(int enforce_sa_state, int afl_profile, int frame, int dp_aead);
 int32_t     sul_shutdown(void);
 #define SUL_MAX_FRAME_SIZE 256 /* managed max_frame_size of every channel */
 /* Crypto_Shutdown + full re-configuration + Crypto_Init: the total reset. */
@@ -33,12 +40,20 @@ unsigned    sul_sdls_pkt_length(void);
 int         sul_sa_state(uint16_t spi);
 /* Key state of one key id (PREACTIVE 0 / ACTIVE 1 / DEACTIVATED 2 / DESTROYED 3) or -1. */
 int         sul_key_state(uint16_t key_id);
+/* Classify known test material without exposing bytes: 1 = OTAR, 2 = OTAR_ALT, 0 = other. */
+int         sul_key_material(uint16_t key_id);
+/* Copy one key's current material (the bytes, not the fill class) into out: the byte count
+ * (32 for every ring key), or -1 when the id has no entry. Readout for the D8 per-key mint:
+ * the mapper reads what the ring holds, but never asks the SUT to protect anything. */
+int         sul_key_value(uint16_t key_id, uint8_t *out, size_t cap);
 /* The SA's encryption key id (0 = the unkeyed seed: no key named) or -1 if the SPI is unknown. */
 int         sul_sa_enc_key_id(uint16_t spi);
+/* Authentication key binding used to decide whether a held MAC frame is still current. */
+int         sul_sa_auth_key_id(uint16_t spi);
 /* Restore the FSR and the M&C log to what they were right after the first Crypto_Init
  * (CryptoLib globals that Crypto_Init itself does not reset). */
 void        sul_clear_mc(void);
-/* Zero the SUT's global TC ingest buffer (sdls_frame) — the one global Crypto_Shutdown/
+/* Zero the SUT's global TC ingest buffer (sdls_frame) - the one global Crypto_Shutdown/
  * Crypto_Init leave as the last processed frame set it; key management bounds the key list by
  * its hdr.pkt_length. Reset totality; the harness gates this behind AUTOSDLS_RESET_TOTAL. */
 void        sul_clear_sdls_frame(void);
@@ -89,9 +104,43 @@ int32_t     sul_transmit_frame(const uint8_t *plain, int32_t plain_len, uint16_t
 /* Plain ApplySecurity (no counter forcing): length or negative status. */
 int32_t     sul_apply_frame(const uint8_t *plain, int32_t plain_len, uint8_t *out, size_t cap);
 
+/* --- data plane on the run's frame type (sul_init `frame`) ------------------------------------ */
+/* TM channels are fixed length (no frame-length field): the managed max_frame_size of both data
+ * channels under SUL_FRAME_TM. */
+#define SUL_TM_FRAME_LEN SUL_MAX_FRAME_SIZE
+/* TM ApplySecurity on a full-length plaintext (data already after the security header slot):
+ * frame length or negative status. */
+int32_t     sul_tm_apply_frame(const uint8_t *plain, int32_t plain_len, uint8_t *out, size_t cap);
+/* TM ProcessSecurity on a received frame; the processed output is discarded. Status. */
+int32_t     sul_tm_process_frame(const uint8_t *frame, int32_t len);
+/* ApplySecurity / ProcessSecurity of the run's data-plane frame type. */
+int32_t     sul_data_apply_frame(const uint8_t *plain, int32_t plain_len, uint8_t *out, size_t cap);
+int32_t     sul_data_process_frame(const uint8_t *frame, int32_t len);
+/* sul_mint_frame on SPI_1 through the data-plane frame type. `sender_view` = also run ApplySecurity
+ * with SPI_1 forced Operational and bound to the data channel (both restored afterwards): the frame a legitimate sender whose SA is
+ * running would emit, whatever state the receiver holds. Length or negative status. */
+int32_t     sul_mint_data_frame(const uint8_t *plain, int32_t plain_len, uint16_t sn, int sender_view, uint8_t *out,
+                                size_t cap);
+
 /* AES-256-GCM (no AAD) with the key ring's key `key_id`, the way Crypto_Key_verify encrypts:
  * `n` bytes in -> `n` bytes out + 16-byte tag. Returns a CryptoLib status. */
 int32_t     sul_aead_encrypt(uint16_t key_id, const uint8_t iv[12], const uint8_t *in, size_t n,
                              uint8_t *out, uint8_t tag[16]);
+
+/* --- AEAD data plane (AUTOSDLS_DP=aead, catalogue D9) ---------------------------------------- */
+#define SUL_IV_LEN 12 /* sa[14].iv_len in the AEAD shape */
+/* Copy the SA's stored IV (SUL_IV_LEN bytes) into out; SUL_IV_LEN, or 0 if the SPI is unknown.
+ * Readout for the D9 mints: the mapper reads what the receiver expects, never asks the SUT. */
+int         sul_sa_iv_copy(uint16_t spi, uint8_t *out, size_t cap);
+/*
+ * Sync the SA's stored IV to one-behind the frame it is about to receive: copy the SUL_IV_LEN
+ * bytes at frame[iv_off] into sa->iv, then decrement the big-endian value by one. Crypto_window
+ * (crypto.c:280, v1.3.1 through v1.5.1) accepts only strictly newer values (stored+1 .. stored+
+ * arsnw; the equal case is commented out upstream), so a minted frame whose IV equals the stored
+ * value is refused -23 before its tag is ever checked. The symbols whose contract is freshness
+ * (PROC_VALID, the D8 pair, PROC_IV_CHANGED) sync this way; the replay probes do not, so each
+ * verdict isolates the property its name carries. Touches IV-window bookkeeping only.
+ */
+void        sul_iv_lag(uint16_t spi, const uint8_t *frame, size_t iv_off);
 
 #endif
